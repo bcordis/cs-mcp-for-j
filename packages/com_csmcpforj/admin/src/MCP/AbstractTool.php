@@ -587,7 +587,20 @@ abstract class AbstractTool implements ToolInterface
 			return null;
 		}
 
-		return is_array($row) && !empty($row['id']) ? $row : null;
+		if (!is_array($row) || empty($row['id'])) {
+			return null;
+		}
+
+		// The item's own table, so the row only goes back while the item exists.
+		try {
+			$table             = method_exists($model, 'getTable') ? $model->getTable() : null;
+			$row['_itemTable'] = $table ? (string) $table->getTableName() : '';
+			$row['_itemKey']   = $table ? (string) $table->getKeyName() : '';
+		} catch (Throwable) {
+			$row['_itemTable'] = $row['_itemKey'] = '';
+		}
+
+		return $row;
 	}
 
 	/** @param array<string, mixed> $snapshot */
@@ -612,6 +625,23 @@ abstract class AbstractTool implements ToolInterface
 				return;
 			}
 
+			// Deleted while the save ran (or no table to check): don't leave a row for an item that's gone.
+			if ($snapshot['_itemTable'] === '' || $snapshot['_itemKey'] === '') {
+				return;
+			}
+
+			$exists = (int) $db->setQuery(
+				$db->getQuery(true)
+					->select('COUNT(*)')
+					->from($db->quoteName($snapshot['_itemTable']))
+					->where($db->quoteName($snapshot['_itemKey']) . ' = :itemId')
+					->bind(':itemId', $itemId, \Joomla\Database\ParameterType::INTEGER)
+			)->loadResult();
+
+			if ($exists === 0) {
+				return;
+			}
+
 			$row = (object) [
 				'id'         => (int) $snapshot['id'],
 				'itemId'     => $itemId,
@@ -623,9 +653,8 @@ abstract class AbstractTool implements ToolInterface
 			try {
 				$db->insertObject('#__schemaorg', $row);
 			} catch (Throwable) {
-				// The old id was taken in the meantime: keep the data, take a new id.
-				unset($row->id);
-				$db->insertObject('#__schemaorg', $row, 'id');
+				// Auto-increment never hands out a deleted id again, so the old id being taken
+				// means a parallel save already put this row back. A second copy would be a duplicate.
 			}
 		} catch (Throwable $e) {
 			// The article saved; say so in the log rather than fail the call.
