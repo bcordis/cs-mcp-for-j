@@ -1,6 +1,10 @@
 <div class="changelog-container">
 <h1>📋 MCP for J — Changelog</h1>
 <h2>📝 Unreleased (ships with the next release)</h2>
+<h3>✨ Changed</h3>
+<ul>
+<li><strong>Browse MCP Add-Ons: every add-on for another developer's extension now says plainly that it is independent.</strong> The card reads "An independent add-on, made and supported by Cybersalt. Not an official (developer) product, and not affiliated with or endorsed by (developer)", in all 17 languages, and links to the developer's website in a new tab. Before, only Pro add-ons had the developer's link; free ones have it now too, and the Pro "you'll need that extension" note no longer repeats it. An add-on made in partnership with the developer (the catalog marks it with <code>target_extension.partner</code>, currently MCP for StageIt with PHP Web Design) says "Made and supported by Cybersalt, in partnership with (developer)" instead.</li>
+</ul>
 <h3>🐛 Fixed</h3>
 <ul>
 <li><strong>Saving an article or contact through MCP no longer deletes its Schema.org data</strong> (<a href="https://github.com/cybersalt/cs-mcp-for-j/issues/78">#78</a>). Joomla's System - Schema.org plugin deletes an item's schema (Custom JSON-LD, Article, FAQ, any type) whenever the item is saved without its Schema tab, and that includes saves through the API. The Joomla admin always sends the tab, so it never shows there, but <code>update_article</code> sent only the fields you changed, so every call quietly erased the article's schema. <code>update_contact</code> and <code>restore_article_version</code> did the same. Now every save copies the item's Schema.org row first and, if Joomla removed it, puts it back unchanged: same row, same type, same JSON, byte for byte. Publishing, unpublishing and workflow transitions never touched it. It's the same kind of bug as the tags one fixed in 2.9.0. Found on a client site where seven articles had lost their Custom JSON-LD.</li>

@@ -70,6 +70,8 @@ final class HtmlView extends BaseHtmlView
 		$this->catalogError  = $catalog['error'] ?? null;
 		$this->independenceNoticeUrl = (string) ($catalog['independence_notice_url']
 			?? 'https://www.cybersalt.com/extensions/mcp-for-j-independent-development');
+		// The catalog comes from a remote feed: an https link or none.
+		$this->independenceNoticeUrl = str_starts_with($this->independenceNoticeUrl, 'https://') ? $this->independenceNoticeUrl : '';
 
 		// Enrich each Pro-tier addon with PER-ADD-ON entitlement so the template
 		// can decide between the Install button (this account owns this add-on —

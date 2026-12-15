@@ -503,11 +503,18 @@ if ($this->fetchedAt) {
 									if ($vendorName !== '' && strcasecmp($vendorName, 'Cybersalt') !== 0) :
 										$vendorEscaped = htmlspecialchars($vendorName, ENT_QUOTES, 'UTF-8');
 										$noticeUrl     = htmlspecialchars($this->independenceNoticeUrl, ENT_QUOTES, 'UTF-8');
+										// The developer's site, one click away for every third-party add-on, free or Pro (Tim, 2026-12-15). https only.
+										$vendorUrl     = (string) ($addon['target_extension']['vendor_url'] ?? '');
+										$vendorUrl     = str_starts_with($vendorUrl, 'https://') ? htmlspecialchars($vendorUrl, ENT_QUOTES, 'UTF-8') : '';
 									?>
 										<p class="card-text mb-2">
 											<small class="text-body-secondary">
 												<span class="icon-info-circle" aria-hidden="true"></span>
-												<?php echo Text::sprintf('COM_CSMCPFORJ_CATALOG_INDEPENDENCE_NOTE', $vendorEscaped); ?>
+												<?php // A vendor we build with in partnership (catalog_metadata target_extension.partner) gets that wording instead. ?>
+												<?php echo Text::sprintf(($addon['target_extension']['partner'] ?? false) === true ? 'COM_CSMCPFORJ_CATALOG_PARTNER_NOTE' : 'COM_CSMCPFORJ_CATALOG_INDEPENDENCE_NOTE', $vendorEscaped); ?>
+												<?php if ($vendorUrl !== '') : ?>
+													<a href="<?php echo $vendorUrl; ?>" target="_blank" rel="noopener noreferrer" class="ms-1"><?php echo Text::sprintf('COM_CSMCPFORJ_CATALOG_VENDOR_SITE', $vendorEscaped); ?><span class="visually-hidden"> <?php echo Text::_('COM_CSMCPFORJ_CATALOG_VENDOR_SITE_NEW_TAB'); ?></span></a>
+												<?php endif; ?>
 												<?php if ($this->independenceNoticeUrl !== '') : ?>
 													<a href="<?php echo $noticeUrl; ?>" target="_blank" rel="noopener" class="ms-1">
 														<?php echo Text::_('COM_CSMCPFORJ_CATALOG_INDEPENDENCE_LEARN_MORE'); ?>
@@ -525,18 +532,13 @@ if ($this->fetchedAt) {
 									if (!empty($addon['requires_pro_membership'])) :
 										$depExt    = htmlspecialchars((string) ($addon['target_extension']['display_name'] ?? ''), ENT_QUOTES, 'UTF-8');
 										$depVendor = htmlspecialchars((string) ($addon['target_extension']['vendor_name'] ?? ''), ENT_QUOTES, 'UTF-8');
-										// Link to the developer, so the extension the add-on needs is one click away. https only.
-										$depUrl = (string) ($addon['target_extension']['vendor_url'] ?? '');
-										$depUrl = str_starts_with($depUrl, 'https://') ? htmlspecialchars($depUrl, ENT_QUOTES, 'UTF-8') : '';
+										// The developer's site link is in the independence note above.
 										if ($depExt !== '' && $depVendor !== '') :
 									?>
 										<p class="card-text mb-2">
 											<small class="text-warning-emphasis">
 												<span class="icon-warning-2" aria-hidden="true"></span>
 												<?php echo Text::sprintf('COM_CSMCPFORJ_CATALOG_VENDOR_DEPENDENCY', $depExt, $depVendor); ?>
-												<?php if ($depUrl !== '') : ?>
-													<a href="<?php echo $depUrl; ?>" target="_blank" rel="noopener noreferrer" class="ms-1"><?php echo Text::sprintf('COM_CSMCPFORJ_CATALOG_VENDOR_SITE', $depVendor); ?><span class="visually-hidden"> <?php echo Text::_('COM_CSMCPFORJ_CATALOG_VENDOR_SITE_NEW_TAB'); ?></span></a>
-												<?php endif; ?>
 											</small>
 										</p>
 									<?php endif; endif; ?>

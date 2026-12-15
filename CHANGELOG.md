@@ -2,6 +2,9 @@
 
 ## 📝 Unreleased (ships with the next release)
 
+### ✨ Changed
+- **Browse MCP Add-Ons: every add-on for another developer's extension now says plainly that it is independent.** The card reads "An independent add-on, made and supported by Cybersalt. Not an official (developer) product, and not affiliated with or endorsed by (developer)", in all 17 languages, and links to the developer's website in a new tab. Before, only Pro add-ons had the developer's link; free ones have it now too, and the Pro "you'll need that extension" note no longer repeats it. An add-on made in partnership with the developer (the catalog marks it with `target_extension.partner`, currently MCP for StageIt with PHP Web Design) says "Made and supported by Cybersalt, in partnership with (developer)" instead.
+
 ### 🐛 Fixed
 - **Saving an article or contact through MCP no longer deletes its Schema.org data** ([#78](https://github.com/cybersalt/cs-mcp-for-j/issues/78)). Joomla's System - Schema.org plugin deletes an item's schema (Custom JSON-LD, Article, FAQ, any type) whenever the item is saved without its Schema tab, and that includes saves through the API. The Joomla admin always sends the tab, so it never shows there, but `update_article` sent only the fields you changed, so every call quietly erased the article's schema. `update_contact` and `restore_article_version` did the same. Now every save copies the item's Schema.org row first and, if Joomla removed it, puts it back unchanged: same row, same type, same JSON, byte for byte. Publishing, unpublishing and workflow transitions never touched it. It's the same kind of bug as the tags one fixed in 2.9.0. Found on a client site where seven articles had lost their Custom JSON-LD.
 - If you used `update_article`, `update_contact` or `restore_article_version` on an item with Schema.org data before this version, check it with `list_articles_with_schema` and set it again with `set_article_custom_jsonld` or `set_article_schema`.
