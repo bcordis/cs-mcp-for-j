@@ -500,13 +500,141 @@ abstract class AbstractTool implements ToolInterface
 	 */
 	protected function saveAdminModel(object $model, array $data): array
 	{
-		$ok = (bool) $model->save($this->csmcpApplyFormTextFilters($model, $data));
+		$ok = (bool) $this->keepSchemaOrgRow(
+			$model,
+			$data,
+			fn (): bool => (bool) $model->save($this->csmcpApplyFormTextFilters($model, $data))
+		);
 
 		$idStateKey = method_exists($model, 'getName') ? $model->getName() . '.id' : 'id';
 		$id         = (int) $model->getState($idStateKey);
 		$error      = method_exists($model, 'getError') ? (string) ($model->getError() ?: '') : '';
 
 		return ['ok' => $ok, 'id' => $id, 'error' => $error];
+	}
+
+	/**
+	 * Run a model save without losing the item's Schema.org row (#78).
+	 *
+	 * Joomla's plg_system_schemaorg::onContentAfterSave() runs for admin AND
+	 * api saves. When the saved data has no `schema` key it calls
+	 * deleteSchemaOrg(), so every partial save through the API erased the
+	 * item's #__schemaorg row (Custom JSON-LD, Article, FAQ...). The admin
+	 * form always posts the schema tab, which is why it never shows there.
+	 * Same class as the tags wipe fixed in 2.9.0 (resolveTags()).
+	 *
+	 * So: before an update of an existing item whose model has a typeAlias
+	 * (com_content.article, com_contact.contact, ...), copy its #__schemaorg
+	 * row; after the save, if the row is gone, put the copy back exactly:
+	 * same id, same schemaType, same schema bytes. The row is not re-sent
+	 * through the schemaorg plugins, because plg_schemaorg_custom re-encodes
+	 * the JSON (pretty-printed, escaped slashes) on every save.
+	 *
+	 * Left alone: new items (no row yet), a caller that sends its own
+	 * `schema` key (it means to change it), and a row that still exists
+	 * after the save (the plugin kept it, or something rewrote it on purpose).
+	 *
+	 * Add-ons that call $model->save() themselves wrap it in this method.
+	 *
+	 * @param callable(): mixed $save
+	 *
+	 * @return mixed whatever $save returns
+	 */
+	protected function keepSchemaOrgRow(object $model, array $data, callable $save): mixed
+	{
+		$snapshot = $this->schemaOrgSnapshot($model, $data);
+
+		try {
+			return $save();
+		} finally {
+			if ($snapshot !== null) {
+				$this->restoreSchemaOrgRow($snapshot);
+			}
+		}
+	}
+
+	/** @return array<string, mixed>|null the item's #__schemaorg row, or null when there is nothing to keep */
+	private function schemaOrgSnapshot(object $model, array $data): ?array
+	{
+		if (array_key_exists('schema', $data)) {
+			return null;
+		}
+
+		$itemId  = (int) ($data['id'] ?? 0);
+		// get_object_vars() from here sees public properties only, so a model
+		// with a protected typeAlias is skipped instead of throwing.
+		$context = get_object_vars($model)['typeAlias'] ?? '';
+		$context = is_string($context) ? $context : '';
+
+		if ($itemId <= 0 || $context === '' || !str_contains($context, '.')) {
+			return null;
+		}
+
+		$db = $this->db;
+
+		try {
+			$row = $db->setQuery(
+				$db->getQuery(true)
+					->select($db->quoteName(['id', 'itemId', 'context', 'schemaType', 'schema']))
+					->from($db->quoteName('#__schemaorg'))
+					->where($db->quoteName('itemId') . ' = :itemId')
+					->where($db->quoteName('context') . ' = :context')
+					->bind(':itemId', $itemId, \Joomla\Database\ParameterType::INTEGER)
+					->bind(':context', $context)
+			)->loadAssoc();
+		} catch (Throwable) {
+			// No #__schemaorg table (Joomla 4) or no access: nothing to keep.
+			return null;
+		}
+
+		return is_array($row) && !empty($row['id']) ? $row : null;
+	}
+
+	/** @param array<string, mixed> $snapshot */
+	private function restoreSchemaOrgRow(array $snapshot): void
+	{
+		$db      = $this->db;
+		$itemId  = (int) $snapshot['itemId'];
+		$context = (string) $snapshot['context'];
+
+		try {
+			$still = (int) $db->setQuery(
+				$db->getQuery(true)
+					->select('COUNT(*)')
+					->from($db->quoteName('#__schemaorg'))
+					->where($db->quoteName('itemId') . ' = :itemId')
+					->where($db->quoteName('context') . ' = :context')
+					->bind(':itemId', $itemId, \Joomla\Database\ParameterType::INTEGER)
+					->bind(':context', $context)
+			)->loadResult();
+
+			if ($still > 0) {
+				return;
+			}
+
+			$row = (object) [
+				'id'         => (int) $snapshot['id'],
+				'itemId'     => $itemId,
+				'context'    => $context,
+				'schemaType' => (string) $snapshot['schemaType'],
+				'schema'     => $snapshot['schema'],
+			];
+
+			try {
+				$db->insertObject('#__schemaorg', $row);
+			} catch (Throwable) {
+				// The old id was taken in the meantime: keep the data, take a new id.
+				unset($row->id);
+				$db->insertObject('#__schemaorg', $row, 'id');
+			}
+		} catch (Throwable $e) {
+			// The article saved; say so in the log rather than fail the call.
+			\Joomla\CMS\Log\Log::add(
+				'MCP for J: could not put back the Schema.org row of ' . $context . ' ' . $itemId . ': ' . $e->getMessage(),
+				\Joomla\CMS\Log\Log::WARNING,
+				'csmcpforj'
+			);
+		}
 	}
 
 	/** Form filters that guard HTML and links, lower-case, without a leading backslash. */

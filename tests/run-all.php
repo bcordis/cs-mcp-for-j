@@ -16,6 +16,7 @@ $tests = [
 	'installer-guard.php',
 	'tool-arguments-test.php',
 	'tool-list-mode-test.php',
+	'schemaorg-guard.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

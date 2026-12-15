@@ -1,5 +1,11 @@
 # Changelog
 
+## 📝 Unreleased (ships with the next release)
+
+### 🐛 Fixed
+- **Saving an article or contact through MCP no longer deletes its Schema.org data** ([#78](https://github.com/cybersalt/cs-mcp-for-j/issues/78)). Joomla's System - Schema.org plugin deletes an item's schema (Custom JSON-LD, Article, FAQ, any type) whenever the item is saved without its Schema tab, and that includes saves through the API. The Joomla admin always sends the tab, so it never shows there, but `update_article` sent only the fields you changed, so every call quietly erased the article's schema. `update_contact` and `restore_article_version` did the same. Now every save copies the item's Schema.org row first and, if Joomla removed it, puts it back unchanged: same row, same type, same JSON, byte for byte. Publishing, unpublishing and workflow transitions never touched it. It's the same kind of bug as the tags one fixed in 2.9.0. Found on a client site where seven articles had lost their Custom JSON-LD.
+- If you used `update_article`, `update_contact` or `restore_article_version` on an item with Schema.org data before this version, check it with `list_articles_with_schema` and set it again with `set_article_custom_jsonld` or `set_article_schema`.
+
 ## 🚀 Version 2.17.0 (December 10, 2026)
 
 **MCP for J now covers almost every part of Joomla's admin: about 120 new tools for Redirects, Contacts, News Feeds, Banners, Scheduled Tasks, Smart Search, Privacy, Workflows, Guided Tours, Languages, Multilingual Associations, Update Sites, Global Configuration and more, a new Restricted tools tab for the risky ones, and a smaller tool list so ChatGPT connects on sites with many add-ons.** Thank you, Laurine Bard, Markus Penn and Dragan Subotic, whose questions led to several of these.
