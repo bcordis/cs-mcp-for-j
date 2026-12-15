@@ -1,6 +1,6 @@
 # Changelog
 
-## 📝 Unreleased (ships with the next release)
+## 🐛 Version 2.17.1 (December 15, 2026)
 
 ### ✨ Changed
 - **Browse MCP Add-Ons: every add-on for another developer's extension now says plainly that it is independent.** The card reads "An independent add-on, made and supported by Cybersalt. Not an official (developer) product, and not affiliated with or endorsed by (developer)", in all 17 languages, and links to the developer's website in a new tab. Before, only Pro add-ons had the developer's link; free ones have it now too, and the Pro "you'll need that extension" note no longer repeats it. An add-on made in partnership with the developer (the catalog marks it with `target_extension.partner`, currently MCP for StageIt with PHP Web Design) says "Made and supported by Cybersalt, in partnership with (developer)" instead.
