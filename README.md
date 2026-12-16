@@ -57,14 +57,14 @@ If the host strips `Authorization`, use `env_http_headers = { "X-Joomla-Token" =
 
 ## Permissions
 
-The Joomla user who owns the token (or who signed in) is the actor on every tool call. The goal is that MCP for J never grants anything that user couldn't do in the Joomla admin. Since 2.10.0 the user, user group, API token, plugin settings, component Options, permissions and custom field value tools check the same Joomla permissions as the admin screens. The article, category, menu, module, field, tag and template tools still only check MCP for J's own permissions below; that is being fixed in a coming version ([#45](https://github.com/cybersalt/cs-mcp-for-j/issues/45)). Until then, only grant **Write through MCP endpoint** to groups you'd trust with those areas.
+The Joomla user who owns the token (or who signed in) is the actor on every tool call. The goal is that MCP for J never grants anything that user couldn't do in the Joomla admin. Since 2.10.0 the user, user group, API token, plugin settings, component Options, permissions and custom field value tools check the same Joomla permissions as the admin screens. The article tools have followed Joomla's article permissions since 2.14.0, and contacts, banners, news feeds, redirects, scheduled tasks, privacy, workflows and the other areas added in 2.17.0 follow theirs. The category, menu, module, field, tag and template tools still only check MCP for J's own permissions below; that is being fixed in a coming version ([#45](https://github.com/cybersalt/cs-mcp-for-j/issues/45)). Until then, only grant **Write through MCP endpoint** to groups you'd trust with those areas.
 
 - **Web Services Login** (`core.login.api`) gates all of Joomla's API, MCP included. Only Super Users have it by default. Grant it to other groups in **System → Global Configuration → Permissions**.
 - **Use MCP endpoint** (`csmcpforj.use`) allows read tools; **Write through MCP endpoint** (`csmcpforj.write`) allows tools that change things. Set them in **Components → MCP for J → Options → Permissions**. `core.manage` or `core.admin` on the component also pass, so with Joomla's defaults Super Users and Administrators have both. Managers and other groups need them granted.
-- **Six tools are limited to Super Users** whatever the permissions say, because they can change who has power over the site: `install_extension`, `set_component_permission`, `apply_joomla_update`, `set_extension_enabled`, `set_plugin_params`, `set_component_params`.
+- **Sixteen tools are limited to Super Users** whatever the permissions say, because they can change who has power over the site or show its inner workings: `install_extension`, `uninstall_extension`, `install_discovered_extensions`, `set_extension_enabled`, `set_component_permission`, `set_component_params`, `set_plugin_params`, `get_global_configuration`, `set_global_configuration`, `rebuild_update_sites`, `reset_user_mfa`, `create_template_override`, `install_language_pack`, `get_system_information`, `apply_joomla_update`, `fix_database_schema`. The tool table marks them "(Super User)".
 - The user tools follow Joomla's Users permissions: creating, editing and deleting users or groups needs the matching right on Users (plus access to the Users screen), blocking needs Edit State, and only a Super User can change a Super User's account. Reading another user's account, or another user's API token, needs the same rights.
 - `get_plugin_params` needs Edit on Plugins, because plugin settings often hold secrets. `set_item_permission` needs "Configure ACL & Options" on the item's component.
-- MCP for J never changes its own settings or Global Configuration through MCP. Do those in the Joomla admin.
+- MCP for J never changes its own settings through MCP. Do those in the Joomla admin. Global Configuration can be changed only by a Super User, and only while that restricted tool is switched on (see below).
 
 **Read-only mode** (Options → MCP server) makes the endpoint announce and accept read-only tools only. A client can also add `?read_only=1` to the endpoint URL to narrow a session further, but can't unlock writes on a site set to read-only. `?categories=articles,users` limits a session to some tool groups.
 
@@ -506,7 +506,7 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 
 ## Add-ons
 
-**Browse MCP Add-ons** (Components → MCP for J) lists optional add-ons that give the AI tools for specific third-party extensions: AcyMailing, Akeeba Backup, Akeeba Ticket System, Community Builder, Convert Forms, DPCalendar, J2Commerce, JCE, Maximenu CK, Page Builder CK, VirtueMart and more (44 in November 2026: 22 free, 22 Pro). Each add-on is a separate plugin; install only the ones you need.
+**Browse MCP Add-ons** (Components → MCP for J) lists optional add-ons that give the AI tools for specific third-party extensions: AcyMailing, Akeeba Backup, Akeeba Ticket System, Community Builder, Convert Forms, DPCalendar, J2Commerce, JCE, Maximenu CK, Page Builder CK, VirtueMart and more (63 in mid-December 2026: 27 free, 36 Pro). Each add-on is a separate plugin; install only the ones you need.
 
 - **Free add-ons** install with one click.
 - **Pro add-ons**, for commercial third-party extensions, are sold separately at [cybersalt.com](https://www.cybersalt.com/membership-plans). Link your Cybersalt account once on the Dashboard and they install and update from the same screen.
@@ -523,7 +523,7 @@ The add-ons are built independently by Cybersalt; you need the third-party exten
 
 - The endpoint tells every AI app to treat tool results as untrusted site data and to ask before changing anything.
 - Deletes go to the trash by default, and permanently deleting an article or module requires it to be trashed first. Deleting custom fields and applying a Joomla update need an explicit `confirm`.
-- Template file tools are confined to `media/templates/<client>/<template>/` and can't write PHP.
+- Template file tools are confined to `media/templates/<client>/<template>/`, or, for Super Users only, an older-style template's own `templates/<template>/` folder. They can't write PHP, and only Super Users can change script files.
 - `fetch_rendered_url` only fetches pages from the site itself.
 - A tool argument containing the request's own token is refused, a common prompt-injection pattern.
 - One broken add-on drops only its own tools; the rest of the endpoint keeps working.
