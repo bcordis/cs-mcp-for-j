@@ -126,11 +126,20 @@
 			<option value="0">JNO</option>
 			<option value="1">JYES</option>
 		</field>
+		<!-- #44 (Tim, 10 Dec 2026, "2a"): set_mcp_for_j_options may change only the
+		     allowlist in MCP\OwnOptions; this note tells the admin which. -->
+		<field
+			name="ai_options_note"
+			type="note"
+			description="COM_CSMCPFORJ_CONFIG_AI_OPTIONS_NOTE"
+			class="alert alert-info"
+		/>
 	</fieldset>
 
 	<!-- Restricted tier (#10, 2.17.0): tools that can do lasting damage work only
-	     while a person has switched them on here. Read by MCP\RestrictedTools. MCP
-	     for J can't change its own Options, so an AI app can't switch these on. -->
+	     while a person has switched them on here. Read by MCP\RestrictedTools. An AI
+	     app can change only the allowlist in MCP\OwnOptions (set_mcp_for_j_options),
+	     never these switches. -->
 	<fieldset
 		name="restricted"
 		label="COM_CSMCPFORJ_CONFIG_RESTRICTED_FIELDSET_LABEL"

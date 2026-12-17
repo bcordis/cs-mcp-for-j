@@ -55,7 +55,7 @@ final class SetComponentParamsTool extends AbstractTool
 	/** Components whose params this tool will not write. */
 	private const REFUSED_COMPONENTS = [
 		'com_config'    => 'Global Configuration lives in configuration.php, not here: use set_global_configuration (restricted; a Super User switches it on in MCP for J > Options > Restricted tools). com_config\'s own row holds only the Text Filters, which stay admin-only.',
-		'com_csmcpforj' => 'MCP for J does not change its own settings over MCP (read-only mode, OAuth sign-in and the Pro activation values live there). Change them in Components > MCP for J > Options.',
+		'com_csmcpforj' => 'MCP for J does not change its own settings over MCP (read-only mode, OAuth sign-in and the Pro activation values live there). Change them in Components > MCP for J > Options. A few harmless ones (tool list size, image handling, catalog cache) can be changed with set_mcp_for_j_options.',
 	];
 
 	public function getName(): string { return 'set_component_params'; }

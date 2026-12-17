@@ -28,9 +28,11 @@ use Joomla\CMS\User\User;
  *      component. Super Users always pass Joomla permission checks, so for
  *      them the switch is what counts.
  *
- * MCP for J can't change its own Options (set_component_params refuses
- * com_csmcpforj) and the permission tools refuse csmcpforj.privileged, so
- * the AI app cannot open the gate for itself.
+ * MCP for J can't change its own Options apart from the allowlist in
+ * OwnOptions (set_mcp_for_j_options; no allow_* switch is in it, see
+ * tests/own-options-test.php), set_component_params refuses com_csmcpforj,
+ * and the permission tools refuse csmcpforj.privileged, so the AI app cannot
+ * open the gate for itself.
  *
  * A tool opts in with a public requiresPrivilege(): ?string, checked with
  * method_exists() so add-ons built for older versions keep working.

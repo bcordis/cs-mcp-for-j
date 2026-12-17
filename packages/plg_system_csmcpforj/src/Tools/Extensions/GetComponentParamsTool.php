@@ -82,7 +82,7 @@ final class GetComponentParamsTool extends AbstractTool
 		 * is not enough. MCP for J's own settings are not readable at all.
 		 */
 		if ($component === 'com_csmcpforj') {
-			return ToolResult::error('MCP for J does not expose its own settings over MCP. See Components > MCP for J > Options.');
+			return ToolResult::error('MCP for J does not expose its own settings over MCP. See Components > MCP for J > Options. The few an AI app may change (tool list size, image handling, catalog cache) are shown by get_mcp_for_j_options.');
 		}
 
 		if (!$actor->authorise('core.admin') && !$actor->authorise('core.options', $component)) {

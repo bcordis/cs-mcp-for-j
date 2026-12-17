@@ -1,6 +1,10 @@
 <div class="changelog-container">
 <h1>📋 MCP for J — Changelog</h1>
 <h2>🧪 Unreleased (next release)</h2>
+<h3>🚀 Added</h3>
+<ul>
+<li><strong>An AI app can now change a few of MCP for J's own settings, and only the harmless ones</strong> (<a href="https://github.com/cybersalt/cs-mcp-for-j/issues/44">#44</a>). Two new tools: <code>get_mcp_for_j_options</code> shows them with their current values, and <code>set_mcp_for_j_options</code> changes them. That means the tool list size for each AI app, how uploaded photos are processed and the largest upload, the add-on catalog cache, and the Dashboard's hover-to-reveal delays. Nothing else: Restricted tools, Tool access, read-only mode, permissions, logging, OAuth sign-in, the linked Cybersalt account, SVG uploads and the support address can't be changed or even seen this way, and a setting added in a later version stays out of reach until it is added on purpose. If any value in a request is refused, nothing is saved. Every change is written to the Logs as a warning, with the old and new values. Both tools need the same right as MCP for J's Options screen (Configure ACL &amp; Options, or Super User). Options → MCP server has a note listing what an AI app may change.</li>
+</ul>
 <h3>🐛 Fixed</h3>
 <ul>
 <li><strong>The linked account's download ID stays on MCP for J's update site after an update from the command line.</strong> Joomla rebuilds the package's update site after the install script has run, and that took the download ID back out of the update site's address. MCP for J's system plugin put it back straight away, but a command-line install (<code>php cli/joomla.php extension:install</code>) or any other install where that plugin wasn't loaded left it out until the Dashboard was next opened. The install script now puts it back at the end of the install too.</li>

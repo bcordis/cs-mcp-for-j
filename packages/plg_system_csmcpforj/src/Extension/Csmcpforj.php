@@ -259,6 +259,10 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			\Cybersalt\Plugin\System\Csmcpforj\Tools\Extensions\InstallDiscoveredExtensionsTool::class,
 			\Cybersalt\Plugin\System\Csmcpforj\Tools\Extensions\ListInstallerWarningsTool::class,
 		],
+		'McpOptions' => [
+			\Cybersalt\Plugin\System\Csmcpforj\Tools\McpOptions\GetMcpForJOptionsTool::class,
+			\Cybersalt\Plugin\System\Csmcpforj\Tools\McpOptions\SetMcpForJOptionsTool::class,
+		],
 		'UpdateSites' => [
 			\Cybersalt\Plugin\System\Csmcpforj\Tools\UpdateSites\ListUpdateSitesTool::class,
 			\Cybersalt\Plugin\System\Csmcpforj\Tools\UpdateSites\CheckUpdateSiteHealthTool::class,

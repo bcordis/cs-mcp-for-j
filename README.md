@@ -82,7 +82,7 @@ The Joomla user who owns the token (or who signed in) is the actor on every tool
 
 The defaults are **Automatic** for ChatGPT (the biggest size that fits) and **Full** for Claude and other apps. The app is recognised by the OAuth app it signed in with (ChatGPT's comes back to chatgpt.com), otherwise by its User-Agent. A connection can pick its own size with `?tools=full`, `?tools=lean` or `?tools=compact` on the endpoint URL. The size never changes what a user may do: a tool run through `run_read_tool` or `run_write_tool` passes every check above, and the Logs show the real tool. An add-on's tools are also left out while the extension it is for isn't installed or is switched off.
 
-## Built-in tools (231)
+## Built-in tools (233)
 
 `read` = Use MCP endpoint, `write` = Write through MCP endpoint, `write (Super User)` = also needs a Super User. Every tool publishes its JSON schema and MCP annotations through `tools/list`.
 
@@ -402,6 +402,13 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 | `install_discovered_extensions` | write (Super User, restricted) | Install discovered extensions, with their own install scripts. Only while "Install extensions" is switched on. |
 | `list_installer_warnings` | read | Extensions → Warnings: PHP settings that stop extensions installing. |
 
+### MCP for J's own settings (2)
+
+| Tool | Access | What it does |
+|---|---|---|
+| `get_mcp_for_j_options` | read (Configure ACL & Options on MCP for J) | The MCP for J settings an AI app may change, with current value, default and allowed values. |
+| `set_mcp_for_j_options` | write (Configure ACL & Options on MCP for J) | Change only these: the tool list size per AI app, how uploaded photos are processed and the largest upload, the catalog cache, the Dashboard's hover-to-reveal delays. Any other setting is refused, nothing is partly saved, and every change is written to the Logs. |
+
 ### Update sites (7)
 
 | Tool | Access | What it does |
@@ -527,6 +534,7 @@ The add-ons are built independently by Cybersalt; you need the third-party exten
 - `fetch_rendered_url` only fetches pages from the site itself.
 - A tool argument containing the request's own token is refused, a common prompt-injection pattern.
 - One broken add-on drops only its own tools; the rest of the endpoint keeps working.
+- An AI app can change only a short allowlist of MCP for J's own settings (`set_mcp_for_j_options`). Restricted tools, Tool access, read-only mode, permissions, logging, OAuth sign-in, the linked account and the support address are not on it; a setting added later stays off it until someone adds it on purpose.
 
 ## Extending: custom tools
 
