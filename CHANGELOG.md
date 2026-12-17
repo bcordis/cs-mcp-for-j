@@ -1,6 +1,6 @@
 # Changelog
 
-## 🧪 Unreleased (next release)
+## 🚀 Version 2.18.0 (December 17, 2026)
 
 ### 🚀 Added
 - **An AI app can now change a few of MCP for J's own settings, and only the harmless ones** ([#44](https://github.com/cybersalt/cs-mcp-for-j/issues/44)). Two new tools: `get_mcp_for_j_options` shows them with their current values, and `set_mcp_for_j_options` changes them. That means the tool list size for each AI app, how uploaded photos are processed and the largest upload, the add-on catalog cache, and the Dashboard's hover-to-reveal delays. Some only in the safer direction: it can switch EXIF and GPS removal on but not off, it can't make the hover-to-reveal show at once or stay shown, and it can set ChatGPT's tool list only to Automatic or Compact, the two that always fit. Nothing else: Restricted tools, Tool access, read-only mode, permissions, logging, OAuth sign-in, the linked Cybersalt account, SVG uploads and the support address can't be changed or even seen this way, and a setting added in a later version stays out of reach until it is added on purpose. If any value in a request is refused, nothing is saved. Every change is written to the Logs as a warning, with the old and new values. Both tools need the same right as MCP for J's Options screen (Configure ACL & Options, or Super User). Options → MCP server has a note listing what an AI app may change.
