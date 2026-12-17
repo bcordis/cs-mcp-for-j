@@ -337,6 +337,23 @@ class Pkg_csmcpforjInstallerScript implements InstallerScriptInterface
 		if (class_exists($helper)) {
 			$helper::syncUpdateSiteDlid();
 
+			// Joomla rebuilds the package's update site AFTER this script, in
+			// onExtensionAfterInstall/Update ("Extension - Joomla" plugin): the
+			// address is looked up by the bare <updateservers> URL, which no
+			// longer matches a stamped one, so the row is reset to the bare URL
+			// and the dlid drops out of `location` (extra_query is kept). The
+			// system plugin re-stamps in the same event at lowest priority, but
+			// only where system plugins are loaded: not on a command-line
+			// install. So stamp once more at the end of the request. It writes
+			// nothing when every row already matches.
+			register_shutdown_function(static function () use ($helper): void {
+				try {
+					$helper::syncUpdateSiteDlid();
+				} catch (\Throwable $e) {
+					// The Dashboard or the next install puts it back.
+				}
+			});
+
 			// A linked site re-verifies now rather than on the next dashboard
 			// visit. That is also what repairs an orphaned installation id
 			// (2.8.3): the store answers installation_not_found and the helper

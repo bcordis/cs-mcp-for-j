@@ -1,5 +1,10 @@
 # Changelog
 
+## 🧪 Unreleased (next release)
+
+### 🐛 Fixed
+- **The linked account's download ID stays on MCP for J's update site after an update from the command line.** Joomla rebuilds the package's update site after the install script has run, and that took the download ID back out of the update site's address. MCP for J's system plugin put it back straight away, but a command-line install (`php cli/joomla.php extension:install`) or any other install where that plugin wasn't loaded left it out until the Dashboard was next opened. The install script now puts it back at the end of the install too.
+
 ## 🐛 Version 2.17.1 (December 15, 2026)
 
 ### ✨ Changed
