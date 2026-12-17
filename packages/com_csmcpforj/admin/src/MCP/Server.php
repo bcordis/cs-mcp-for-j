@@ -484,6 +484,16 @@ final class Server
 					'client' => $client,
 				] + $list));
 
+			// #75: say so in the Logs when a fixed size sends an app more than
+			// it is known to take, the usual cause of "Couldn't update the app".
+			if ($list !== []) {
+				$warning = $this->listMode->oversizeWarning($this->availableTools());
+
+				if ($warning !== null) {
+					ActivityLog::warning('mcp', 'tool_list.too_big', $name . ': ' . $warning, $this->logContext($method, $params, $started, $list));
+				}
+			}
+
 			return;
 		}
 

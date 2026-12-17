@@ -8,6 +8,7 @@
 <h3>✨ Changed</h3>
 <ul>
 <li><strong>Setup Guide: Cursor is now Grok Build.</strong> Cursor was renamed Grok Build on 30 November 2026, so the Setup Guide tab is now "Grok Build (formerly Cursor)" and every list of AI apps says Grok Build, in all 17 languages. The desktop app still keeps its connections in <code>~/.cursor/mcp.json</code>, so the steps are the same. The tab also shows how to connect the Grok Build terminal (the <code>grok</code> command): one <code>grok mcp add</code> line, saved in <code>~/.grok/config.toml</code>.</li>
+<li><strong>The Logs warn when ChatGPT gets a tool list too big for it</strong> (<a href="https://github.com/cybersalt/cs-mcp-for-j/issues/75">#75</a>). With Tool list for ChatGPT on Automatic (the default) this can't happen. If it is set to Full or Lean, or the endpoint URL has <code>?tools=full</code> or <code>?tools=lean</code>, and the list is bigger than ChatGPT is known to take (about 283 KB), the Logs now get a warning when ChatGPT connects, with the size and what to change. That is the usual reason for ChatGPT's "Couldn't update the app".</li>
 </ul>
 <h3>🐛 Fixed</h3>
 <ul>

@@ -7,6 +7,7 @@
 
 ### ✨ Changed
 - **Setup Guide: Cursor is now Grok Build.** Cursor was renamed Grok Build on 30 November 2026, so the Setup Guide tab is now "Grok Build (formerly Cursor)" and every list of AI apps says Grok Build, in all 17 languages. The desktop app still keeps its connections in `~/.cursor/mcp.json`, so the steps are the same. The tab also shows how to connect the Grok Build terminal (the `grok` command): one `grok mcp add` line, saved in `~/.grok/config.toml`.
+- **The Logs warn when ChatGPT gets a tool list too big for it** ([#75](https://github.com/cybersalt/cs-mcp-for-j/issues/75)). With Tool list for ChatGPT on Automatic (the default) this can't happen. If it is set to Full or Lean, or the endpoint URL has `?tools=full` or `?tools=lean`, and the list is bigger than ChatGPT is known to take (about 283 KB), the Logs now get a warning when ChatGPT connects, with the size and what to change. That is the usual reason for ChatGPT's "Couldn't update the app".
 
 ### 🐛 Fixed
 - **The linked account's download ID stays on MCP for J's update site after an update from the command line.** Joomla rebuilds the package's update site after the install script has run, and that took the download ID back out of the update site's address. MCP for J's system plugin put it back straight away, but a command-line install (`php cli/joomla.php extension:install`) or any other install where that plugin wasn't loaded left it out until the Dashboard was next opened. The install script now puts it back at the end of the install too.

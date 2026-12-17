@@ -88,6 +88,18 @@ namespace {
 	$check('auto, other app, few tools → full', (new ToolListMode('other', 'auto'))->choose($small) === 'full');
 	$check('a fixed setting is used as is', (new ToolListMode('chatgpt', 'full'))->choose($huge) === 'full');
 
+	// #75 part 3: warn when a fixed size goes over the app's known limit.
+	$check('oversize: auto never warns (ChatGPT)', (new ToolListMode('chatgpt', 'auto'))->oversizeWarning($huge) === null);
+	$check('oversize: auto never warns (other)', (new ToolListMode('other', 'auto'))->oversizeWarning($big) === null);
+	$w = (new ToolListMode('chatgpt', 'full'))->oversizeWarning($big);
+	$check('oversize: ChatGPT on Full with a big list warns', is_string($w) && str_contains($w, 'Tool list for ChatGPT') && str_contains($w, 'KB'));
+	$check('oversize: ChatGPT on Full with a small list is fine', (new ToolListMode('chatgpt', 'full'))->oversizeWarning($small) === null);
+	$check('oversize: compact never warns', (new ToolListMode('chatgpt', 'compact'))->oversizeWarning($huge) === null);
+	$check('oversize: Claude has no known limit', (new ToolListMode('claude', 'full'))->oversizeWarning($huge) === null);
+	$check('oversize: other app is not warned about (no byte limit)', (new ToolListMode('other', 'full'))->oversizeWarning($huge) === null);
+	$w = (new ToolListMode('chatgpt', 'lean', true))->oversizeWarning($huge);
+	$check('oversize: a ?tools= size names the URL fix', is_string($w) && str_contains($w, '?tools=lean'));
+
 	// --- 4. lean list -------------------------------------------------------------
 	$tool = $descriptor('update_thing', 'Update a thing on the site, e.g. its title or its state. Second sentence with more detail.', false, [
 		'state' => ['type' => 'integer', 'enum' => [0, 1], 'description' => 'The new state of the thing, as a number. 1 = published, 0 = unpublished.'],

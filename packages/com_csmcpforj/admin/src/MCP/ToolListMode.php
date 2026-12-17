@@ -249,6 +249,40 @@ final class ToolListMode
 	}
 
 	/** Display name for the log. */
+	/**
+	 * A warning when ChatGPT gets a list bigger than it is known to accept
+	 * (#75, part 3): only possible when the size was fixed in Options or by
+	 * ?tools=, because Automatic always stays inside the limit. Only the
+	 * byte limit is checked: it is the one ChatGPT fails on ("Couldn't update
+	 * the app"). The 128-tool count for other apps is VS Code's, and most
+	 * other apps take more, so warning on it would fill the Logs on every
+	 * connection. Null when it fits or the app has no byte limit.
+	 *
+	 * @param array<int, array<string, mixed>> $full The full list after every filter.
+	 */
+	public function oversizeWarning(array $full): ?string
+	{
+		$size  = $this->choose($full);
+		$limit = self::LIMITS[$this->app];
+
+		if ($size === self::COMPACT || $limit['bytes'] === null) {
+			return null;
+		}
+
+		$sent = $size === self::LEAN ? self::lean($full) : $full;
+		$app  = self::appLabel($this->app);
+		$fix  = $this->fromUrl
+			? 'remove ?tools=' . $this->setting . ' from the endpoint URL, or use ?tools=compact.'
+			: 'set Options > MCP server > Tool list for ' . $app . ' to Automatic or Compact.';
+
+		if (($bytes = self::bytes($sent)) > $limit['bytes']) {
+			return 'This connection got a ' . $size . ' list of ' . \count($sent) . ' tools (' . (int) round($bytes / 1024) . ' KB), bigger than '
+				. $app . ' is known to accept (about ' . (int) round($limit['bytes'] / 1024) . ' KB). If it fails to connect ("Couldn\'t update the app"), ' . $fix;
+		}
+
+		return null;
+	}
+
 	public static function appLabel(string $app): string
 	{
 		return match ($app) {
