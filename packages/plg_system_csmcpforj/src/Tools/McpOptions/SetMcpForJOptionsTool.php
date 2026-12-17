@@ -46,9 +46,11 @@ final class SetMcpForJOptionsTool extends AbstractTool
 
 	public function getDescription(): string
 	{
-		return 'Change some of MCP for J\'s own settings. Only these can be changed: tool_list_chatgpt, '
-			. 'tool_list_claude, tool_list_other (auto / full / lean / compact: how big a tool list each AI '
-			. 'app gets; it applies the next time the app connects or refreshes its tools), media_max_upload_mb, '
+		return 'Change some of MCP for J\'s own settings. Only these can be changed: tool_list_chatgpt '
+			. '(auto / compact), tool_list_claude, tool_list_other (auto / full / lean / compact: how big a tool '
+			. 'list each AI app gets; it applies the next time the app connects or refreshes its tools. Compact '
+			. 'sends every change through one run_write_tool, so tell the user that their app\'s approval for '
+			. 'run_write_tool then covers every kind of change), media_max_upload_mb, '
 			. 'media_process_images, media_fix_orientation, media_max_dimension, media_strip_metadata, '
 			. 'media_convert_webp, media_jpeg_quality, media_webp_quality (how uploaded images are handled), '
 			. 'cache_ttl_hours, catalog_show_pro_unavailable (the add-on catalog), hover_reveal_delay_seconds, '
@@ -119,12 +121,42 @@ final class SetMcpForJOptionsTool extends AbstractTool
 			return ToolResult::error('Nothing was saved. MCP for J\'s settings could not be loaded.');
 		}
 
-		$stored = json_decode((string) $table->params, true);
+		/*
+		 * Read, change and write the row inside one transaction with the row
+		 * locked, so an administrator's Options save that lands at the same
+		 * moment (switching on read-only mode, say) is never overwritten with
+		 * the values read before it (security review 17 Dec 2026, Low).
+		 */
+		$this->db->transactionStart();
+
+		try {
+			$result = $this->saveLocked($table, $id, $checked['values'], $actor);
+			$this->db->transactionCommit();
+		} catch (\Throwable $e) {
+			$this->db->transactionRollback();
+
+			throw $e;
+		}
+
+		return $result;
+	}
+
+	/**
+	 * @param array<string,string|int> $values Validated allowlisted values.
+	 */
+	private function saveLocked(Extension $table, int $id, array $values, User $actor): ToolResult
+	{
+		$raw = $this->db->setQuery(
+			'SELECT ' . $this->db->quoteName('params') . ' FROM ' . $this->db->quoteName('#__extensions')
+			. ' WHERE ' . $this->db->quoteName('extension_id') . ' = ' . (int) $id . ' FOR UPDATE'
+		)->loadResult();
+
+		$stored = json_decode((string) $raw, true);
 		$stored = \is_array($stored) ? $stored : [];
 
 		$changes = [];
 
-		foreach ($checked['values'] as $name => $value) {
+		foreach ($values as $name => $value) {
 			$before = OwnOptions::current($name, $stored);
 
 			if ($before !== $value) {

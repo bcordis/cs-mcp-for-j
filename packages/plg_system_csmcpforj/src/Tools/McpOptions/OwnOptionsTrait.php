@@ -74,9 +74,9 @@ trait OwnOptionsTrait
 			];
 
 			if ($spec['type'] === 'choice') {
-				$entry['allowed'] = $spec['values'];
+				$entry['allowed'] = OwnOptions::aiValues($name);
 			} else {
-				$entry['min'] = $spec['min'];
+				$entry['min'] = OwnOptions::aiMin($name);
 				$entry['max'] = $spec['max'];
 			}
 

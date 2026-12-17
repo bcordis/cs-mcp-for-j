@@ -468,11 +468,13 @@ final class Server
 			$client = is_array($params) && is_array($params['clientInfo'] ?? null) ? $params['clientInfo'] : [];
 			$name   = trim((string) ($client['name'] ?? 'unknown client') . ' ' . (string) ($client['version'] ?? ''));
 
-			$list = [];
+			$list      = [];
+			$available = [];
 
 			if ($this->listMode !== null && $this->canUse()) {
-				$list = [
-					'tool_list' => $this->listMode->choose($this->availableTools()),
+				$available = $this->availableTools();
+				$list      = [
+					'tool_list' => $this->listMode->choose($available),
 					'setting'   => $this->listMode->setting() . ($this->listMode->isFromUrl() ? ' (from the URL)' : ''),
 					'app'       => ToolListMode::appLabel($this->listMode->app()),
 				];
@@ -487,7 +489,7 @@ final class Server
 			// #75: say so in the Logs when a fixed size sends an app more than
 			// it is known to take, the usual cause of "Couldn't update the app".
 			if ($list !== []) {
-				$warning = $this->listMode->oversizeWarning($this->availableTools());
+				$warning = $this->listMode->oversizeWarning($available);
 
 				if ($warning !== null) {
 					ActivityLog::warning('mcp', 'tool_list.too_big', $name . ': ' . $warning, $this->logContext($method, $params, $started, $list));

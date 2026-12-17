@@ -407,7 +407,7 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 | Tool | Access | What it does |
 |---|---|---|
 | `get_mcp_for_j_options` | read (Configure ACL & Options on MCP for J) | The MCP for J settings an AI app may change, with current value, default and allowed values. |
-| `set_mcp_for_j_options` | write (Configure ACL & Options on MCP for J) | Change only these: the tool list size per AI app, how uploaded photos are processed and the largest upload, the catalog cache, the Dashboard's hover-to-reveal delays. Any other setting is refused, nothing is partly saved, and every change is written to the Logs. |
+| `set_mcp_for_j_options` | write (Configure ACL & Options on MCP for J) | Change only these: the tool list size per AI app, how uploaded photos are processed and the largest upload, the catalog cache, the Dashboard's hover-to-reveal delays. Some only in the safer direction (EXIF/GPS removal only on, hover-to-reveal at least 1 second, ChatGPT only Automatic or Compact). Any other setting is refused, nothing is partly saved, and every change is written to the Logs. |
 
 ### Update sites (7)
 

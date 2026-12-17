@@ -347,10 +347,16 @@ class Pkg_csmcpforjInstallerScript implements InstallerScriptInterface
 			// install. So stamp once more at the end of the request. It writes
 			// nothing when every row already matches.
 			register_shutdown_function(static function () use ($helper): void {
+				// A notice here would land after the installer's response
+				// (an AJAX/JSON reply on some sites), so keep it quiet.
+				set_error_handler(static fn (): bool => true);
+
 				try {
 					$helper::syncUpdateSiteDlid();
 				} catch (\Throwable $e) {
 					// The Dashboard or the next install puts it back.
+				} finally {
+					restore_error_handler();
 				}
 			});
 

@@ -33,11 +33,16 @@ final class OwnOptions
 	/**
 	 * name => spec. 'type' is 'choice' (one of 'values') or 'int' ('min'..'max').
 	 * 'store' is how the Options screen saves it: 'string' or 'int'
-	 * (fields with filter="integer").
+	 * (fields with filter="integer"). 'values' / 'min' / 'max' are the Options
+	 * screen's; 'ai_values' and 'ai_min' narrow what an AI app may set, where
+	 * one direction weakens a privacy or connection guard.
 	 */
 	public const ALLOWED = [
 		'tool_list_chatgpt' => [
 			'type' => 'choice', 'values' => ['auto', 'full', 'lean', 'compact'], 'default' => 'auto', 'store' => 'string',
+			// Full or Lean can be too big for ChatGPT, which then can't connect
+			// again to undo it (review 17 Dec 2026): only the two that always fit.
+			'ai_values' => ['auto', 'compact'],
 			'label' => 'MCP server > Tool list for ChatGPT',
 		],
 		'tool_list_claude' => [
@@ -54,6 +59,8 @@ final class OwnOptions
 		],
 		'media_process_images' => [
 			'type' => 'choice', 'values' => ['0', '1'], 'default' => '1', 'store' => 'string',
+			// Off would also keep GPS data in photos: the AI may only switch it on.
+			'ai_values' => ['1'],
 			'label' => 'Media uploads > Process photos',
 		],
 		'media_fix_orientation' => [
@@ -66,6 +73,8 @@ final class OwnOptions
 		],
 		'media_strip_metadata' => [
 			'type' => 'choice', 'values' => ['0', '1'], 'default' => '1', 'store' => 'string',
+			// Privacy: the AI may only switch it on, never off.
+			'ai_values' => ['1'],
 			'label' => 'Media uploads > Remove EXIF and GPS data',
 		],
 		'media_convert_webp' => [
@@ -90,10 +99,14 @@ final class OwnOptions
 		],
 		'hover_reveal_delay_seconds' => [
 			'type' => 'int', 'min' => 0, 'max' => 60, 'default' => 3, 'store' => 'string',
+			// 0 = shown at once on hover: the AI may not take the guard away.
+			'ai_min' => 1,
 			'label' => 'Screencasting privacy > Hover-to-reveal delay (seconds)',
 		],
 		'hover_reveal_hide_seconds' => [
 			'type' => 'int', 'min' => 0, 'max' => 300, 'default' => 8, 'store' => 'string',
+			// 0 = never hidden again: the AI may not take the guard away.
+			'ai_min' => 1,
 			'label' => 'Screencasting privacy > Auto-hide after reveal (seconds)',
 		],
 	];
@@ -101,6 +114,18 @@ final class OwnOptions
 	public static function isAllowed(string $name): bool
 	{
 		return isset(self::ALLOWED[$name]);
+	}
+
+	/** The choices an AI app may set. @return string[] */
+	public static function aiValues(string $name): array
+	{
+		return self::ALLOWED[$name]['ai_values'] ?? self::ALLOWED[$name]['values'];
+	}
+
+	/** The lowest number an AI app may set. */
+	public static function aiMin(string $name): int
+	{
+		return self::ALLOWED[$name]['ai_min'] ?? self::ALLOWED[$name]['min'];
 	}
 
 	/** The value as the Options screen would have saved it, or the default. */
@@ -146,8 +171,11 @@ final class OwnOptions
 					$value = (string) $value;
 				}
 
-				if (!\is_string($value) || !\in_array(strtolower(trim($value)), $spec['values'], true)) {
-					$errors[] = $name . ' must be one of: ' . implode(', ', $spec['values']) . '.';
+				$choices = self::aiValues($name);
+
+				if (!\is_string($value) || !\in_array(strtolower(trim($value)), $choices, true)) {
+					$errors[] = $name . ' must be one of: ' . implode(', ', $choices) . '.'
+						. ($choices !== $spec['values'] ? ' Other values can be set only by an administrator in Options.' : '');
 					continue;
 				}
 
@@ -157,12 +185,15 @@ final class OwnOptions
 
 			if (\is_string($value) && preg_match('/^\s*-?\d+\s*$/', $value) === 1) {
 				$value = (int) trim($value);
-			} elseif (\is_float($value) && floor($value) === $value) {
+			} elseif (\is_float($value) && is_finite($value) && floor($value) === $value
+				&& $value >= self::aiMin($name) && $value <= $spec['max']) {
+				// Range checked on the float: a huge one would cast to 0.
 				$value = (int) $value;
 			}
 
-			if (!\is_int($value) || $value < $spec['min'] || $value > $spec['max']) {
-				$errors[] = $name . ' must be a whole number from ' . $spec['min'] . ' to ' . $spec['max'] . '.';
+			if (!\is_int($value) || $value < self::aiMin($name) || $value > $spec['max']) {
+				$errors[] = $name . ' must be a whole number from ' . self::aiMin($name) . ' to ' . $spec['max'] . '.'
+					. (self::aiMin($name) !== $spec['min'] ? ' Lower values can be set only by an administrator in Options.' : '');
 				continue;
 			}
 

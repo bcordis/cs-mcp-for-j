@@ -111,7 +111,22 @@ $r = OwnOptions::validate(['tool_list_chatgpt' => 'compact', 'media_max_dimensio
 check($r['errors'] === [], 'valid patch accepted');
 check($r['values'] === ['tool_list_chatgpt' => 'compact', 'media_max_dimension' => 1920, 'media_convert_webp' => '1', 'cache_ttl_hours' => '48'], 'values stored as the Options screen would');
 check(OwnOptions::validate(['tool_list_claude' => ' LEAN '])['values'] === ['tool_list_claude' => 'lean'], 'choice trimmed + lower-cased');
-check(OwnOptions::validate(['media_process_images' => 0])['values'] === ['media_process_images' => '0'], 'int 0 accepted for on/off');
+check(OwnOptions::validate(['media_convert_webp' => 0])['values'] === ['media_convert_webp' => '0'], 'int 0 accepted for on/off');
+
+// Review 17 Dec: guards the AI may only tighten.
+check(OwnOptions::validate(['media_strip_metadata' => '0'])['errors'] !== [], 'AI cannot switch off EXIF/GPS removal');
+check(OwnOptions::validate(['media_process_images' => false])['errors'] !== [], 'AI cannot switch off photo processing');
+check(OwnOptions::validate(['media_strip_metadata' => '1', 'media_process_images' => true])['errors'] === [], 'AI can switch both on');
+check(OwnOptions::validate(['tool_list_chatgpt' => 'full'])['errors'] !== [], 'AI cannot give ChatGPT a full list');
+check(OwnOptions::validate(['tool_list_chatgpt' => 'lean'])['errors'] !== [], 'AI cannot give ChatGPT a lean list');
+check(OwnOptions::validate(['tool_list_chatgpt' => 'auto'])['errors'] === [], 'ChatGPT auto allowed');
+check(OwnOptions::validate(['tool_list_claude' => 'full'])['errors'] === [], 'Claude full allowed');
+check(OwnOptions::validate(['hover_reveal_delay_seconds' => 0])['errors'] !== [], 'AI cannot remove the hover delay');
+check(OwnOptions::validate(['hover_reveal_hide_seconds' => '0'])['errors'] !== [], 'AI cannot stop auto-hide');
+check(OwnOptions::validate(['hover_reveal_delay_seconds' => 1, 'hover_reveal_hide_seconds' => 1])['errors'] === [], 'hover 1 s allowed');
+check(OwnOptions::validate(['media_max_dimension' => 1e300])['errors'] !== [], 'huge float refused (no cast to 0)');
+check(OwnOptions::validate(['media_max_dimension' => INF])['errors'] !== [], 'INF refused');
+check(str_contains(implode(' ', OwnOptions::validate(['media_strip_metadata' => '0'])['errors']), 'administrator'), 'narrowed refusal says an administrator can');
 check(OwnOptions::validate(['media_jpeg_quality' => 85.0])['values'] === ['media_jpeg_quality' => 85], 'whole float accepted');
 
 foreach ([

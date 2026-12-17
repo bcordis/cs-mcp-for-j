@@ -248,7 +248,6 @@ final class ToolListMode
 		return rtrim($space !== false && $space > $max / 2 ? mb_substr($cut, 0, $space) : $cut, ' ,;:') . '…';
 	}
 
-	/** Display name for the log. */
 	/**
 	 * A warning when ChatGPT gets a list bigger than it is known to accept
 	 * (#75, part 3): only possible when the size was fixed in Options or by
@@ -283,6 +282,7 @@ final class ToolListMode
 		return null;
 	}
 
+	/** Display name for the log. */
 	public static function appLabel(string $app): string
 	{
 		return match ($app) {
