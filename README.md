@@ -1,6 +1,6 @@
 # CS MCP for J (`cs-mcp-for-j`)
 
-Turns a Joomla 5/6 site into its own [MCP](https://modelcontextprotocol.io) server, so an AI app can work on the site directly: articles, categories, menus, modules, users, custom fields, templates, extensions, Schema.org and more. It works with any MCP-capable app: ChatGPT, Claude (claude.ai, Desktop, Code), Codex, Cursor, VS Code + GitHub Copilot, Gemini CLI, Cline, Windsurf and others. The site itself is the server. There's no separate server process to run and no third-party proxy.
+Turns a Joomla 5/6 site into its own [MCP](https://modelcontextprotocol.io) server, so an AI app can work on the site directly: articles, categories, menus, modules, users, custom fields, templates, extensions, Schema.org and more. It works with any MCP-capable app: ChatGPT, Claude (claude.ai, Desktop, Code), Codex, Grok Build (formerly Cursor), VS Code + GitHub Copilot, Gemini CLI, Cline, Windsurf and others. The site itself is the server. There's no separate server process to run and no third-party proxy.
 
 **Documentation:** <https://docs.cybersalt.com/extensions/mcp-for-j> · **Download:** <https://www.cybersalt.com/extensions/mcp-for-j>
 
@@ -23,8 +23,8 @@ All four are in `pkg_csmcpforj` and are enabled automatically on install. **Requ
 
 Open **Components → MCP for J → Dashboard**. The *Connect an AI app to this site* card has three ways in:
 
-1. **Log in (easiest).** Switch on **OAuth sign-in** in Options. Then paste the site's Endpoint URL into the AI app, log in with your normal Joomla username and password, and click **Allow**. This is the only way **ChatGPT** (Plugins → Add → Add custom MCP server; works on Plus) and **claude.ai / Claude Desktop** (Settings → Connectors → Add custom connector) can connect. Claude Code, Codex, Cursor, VS Code + Copilot, Gemini CLI and Cline can sign in the same way. Connected apps are listed on the Dashboard, where each can be disconnected. If an app can't connect, click **Check connection** on the Dashboard: it shows whether a firewall, Cloudflare, a redirect or an SEO extension such as Route 66 answers in place of MCP for J. The Setup Guide's Troubleshooting has a claude.ai checklist.
-2. **Paste a setup prompt**, for AI apps that can run commands (Codex, Claude Code, Cursor, Cline, Copilot agent mode). Paste your API token into the Dashboard, copy the prompt, and paste it into a new chat. The AI tests the connection and can offer to save it.
+1. **Log in (easiest).** Switch on **OAuth sign-in** in Options. Then paste the site's Endpoint URL into the AI app, log in with your normal Joomla username and password, and click **Allow**. This is the only way **ChatGPT** (Plugins → Add → Add custom MCP server; works on Plus) and **claude.ai / Claude Desktop** (Settings → Connectors → Add custom connector) can connect. Claude Code, Codex, Grok Build (desktop and terminal), VS Code + Copilot, Gemini CLI and Cline can sign in the same way. Connected apps are listed on the Dashboard, where each can be disconnected. If an app can't connect, click **Check connection** on the Dashboard: it shows whether a firewall, Cloudflare, a redirect or an SEO extension such as Route 66 answers in place of MCP for J. The Setup Guide's Troubleshooting has a claude.ai checklist.
+2. **Paste a setup prompt**, for AI apps that can run commands (Codex, Claude Code, Grok Build, Cline, Copilot agent mode). Paste your API token into the Dashboard, copy the prompt, and paste it into a new chat. The AI tests the connection and can offer to save it.
 3. **Config file or command line.** Copy the ready-made configuration, which has your token filled in, into the app's settings. The **Setup Guide** has step-by-step instructions for each app.
 
 ### API tokens

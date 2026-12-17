@@ -21,7 +21,7 @@ use Joomla\CMS\Uri\Uri;
 
 /**
  * Setup Guide view — vendor-neutral setup + troubleshooting reference for
- * every conformant MCP client (Codex, Claude, Cursor, ChatGPT, and — as coverage
+ * every conformant MCP client (Codex, Claude, Grok Build (formerly Cursor), ChatGPT, and — as coverage
  * grows — Cline, Continue, Copilot, Gemini CLI, Windsurf, etc.).
  *
  * Design intent (2026-08-13, v2.4.1 MVP scope):
@@ -29,7 +29,7 @@ use Joomla\CMS\Uri\Uri;
  *    the standard component submenu.
  *  - Universal section (what is MCP, connection recipe, token generation,
  *    security model) rendered once, not per client.
- *  - Per-client tabs — Codex / Claude / Cursor / ChatGPT. Adding
+ *  - Per-client tabs — Codex / Claude / Grok Build (formerly Cursor) / ChatGPT. Adding
  *    more clients later is a language-string + template addition, no PHP
  *    changes required.
  *  - Token localStorage backed by the SAME key the Dashboard uses so a token
@@ -85,7 +85,7 @@ final class HtmlView extends BaseHtmlView
 		$this->optionsUrl      = \Cybersalt\Component\Csmcpforj\Administrator\Helper\OptionsLink::url('oauth', 'index.php?option=com_csmcpforj&view=setupguide');
 
 		// Bootstrap tab JS isn't auto-loaded in Joomla admin — without this,
-		// clicking a client tab (Claude / Cursor / ChatGPT) just changes the
+		// clicking a client tab (Claude / Grok Build / ChatGPT) just changes the
 		// URL hash and the panel never activates. Same opt-in pattern the
 		// Dashboard view uses for its Setup Methods tabs.
 		Factory::getApplication()->getDocument()->getWebAssetManager()->useScript('bootstrap.tab');

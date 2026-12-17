@@ -83,6 +83,13 @@ $snippetCursor = <<<HTML
 }
 HTML;
 
+// Grok Build terminal (the companion of the desktop app that was Cursor until
+// 30 Nov 2026): docs.grok.com/build/features/mcp-servers. Saved in
+// ~/.grok/config.toml; the terminal also reads ~/.cursor/mcp.json.
+$snippetGrokCli = <<<SHELL
+grok mcp add --transport http joomla-{$host} {$endpoint} --header "Authorization: Bearer {$tokenPlaceholder}"
+SHELL;
+
 // ChatGPT's "Add custom MCP server" dialog only takes the URL (sign-in is by OAuth); it has no header field.
 $snippetChatGpt = <<<HTML
 {$endpoint}
@@ -108,7 +115,7 @@ default_tools_approval_mode = "writes"
 TOML;
 
 // Gemini CLI / Gemini Code Assist — reads ~/.gemini/settings.json.
-// Uses `httpUrl` (not `url` — Cursor and Claude Desktop use `url` for
+// Uses `httpUrl` (not `url` — Grok Build (ex-Cursor) and Claude Desktop use `url` for
 // stdio-bridged servers; Gemini's native HTTP MCP client uses `httpUrl`
 // as a distinct key). Bearer token goes into the same `headers` block.
 $snippetGemini = <<<HTML
@@ -489,6 +496,14 @@ details.csmcpforj-setup-advanced[open] summary::before {
 								<div class="position-relative">
 									<pre id="csmcpforj-snippet-cursor" data-csmcpforj-snippet><code><?php echo htmlspecialchars($snippetCursor, ENT_QUOTES, 'UTF-8'); ?></code></pre>
 									<button type="button" class="btn btn-sm btn-primary text-white csmcpforj-setup-copy-btn position-absolute top-0 end-0 m-2" data-csmcpforj-copy="csmcpforj-snippet-cursor" data-csmcpforj-token-substitute="1" data-default-label="<?php echo $this->escape(Text::_('COM_CSMCPFORJ_SETUPGUIDE_COPY')); ?>" data-copied-label="<?php echo $this->escape(Text::_('COM_CSMCPFORJ_SETUPGUIDE_COPIED')); ?>" data-copied-substituted-label="<?php echo $this->escape(Text::_('COM_CSMCPFORJ_SETUPGUIDE_COPIED_WITH_TOKEN')); ?>">
+										<span class="icon-copy" aria-hidden="true"></span> <?php echo Text::_('COM_CSMCPFORJ_SETUPGUIDE_COPY'); ?>
+									</button>
+								</div>
+								<h5 class="mt-4"><?php echo Text::_('COM_CSMCPFORJ_SETUPGUIDE_CLIENT_GROK_CLI_HEADING'); ?></h5>
+								<p class="mb-2"><?php echo Text::_('COM_CSMCPFORJ_SETUPGUIDE_CLIENT_GROK_CLI_BODY'); ?></p>
+								<div class="position-relative">
+									<pre id="csmcpforj-snippet-grok-cli" data-csmcpforj-snippet><code><?php echo htmlspecialchars($snippetGrokCli, ENT_QUOTES, 'UTF-8'); ?></code></pre>
+									<button type="button" class="btn btn-sm btn-primary text-white csmcpforj-setup-copy-btn position-absolute top-0 end-0 m-2" data-csmcpforj-copy="csmcpforj-snippet-grok-cli" data-csmcpforj-token-substitute="1" data-default-label="<?php echo $this->escape(Text::_('COM_CSMCPFORJ_SETUPGUIDE_COPY')); ?>" data-copied-label="<?php echo $this->escape(Text::_('COM_CSMCPFORJ_SETUPGUIDE_COPIED')); ?>" data-copied-substituted-label="<?php echo $this->escape(Text::_('COM_CSMCPFORJ_SETUPGUIDE_COPIED_WITH_TOKEN')); ?>">
 										<span class="icon-copy" aria-hidden="true"></span> <?php echo Text::_('COM_CSMCPFORJ_SETUPGUIDE_COPY'); ?>
 									</button>
 								</div>
