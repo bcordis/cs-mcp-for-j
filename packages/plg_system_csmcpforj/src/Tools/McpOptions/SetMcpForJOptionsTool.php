@@ -117,7 +117,7 @@ final class SetMcpForJOptionsTool extends AbstractTool
 				->where($this->db->quoteName('element') . ' = ' . $this->db->quote('com_csmcpforj'))
 		)->loadResult();
 
-		if ($id <= 0 || !$table->load($id)) {
+		if ($id <= 0) {
 			return ToolResult::error('Nothing was saved. MCP for J\'s settings could not be loaded.');
 		}
 
@@ -125,21 +125,37 @@ final class SetMcpForJOptionsTool extends AbstractTool
 		 * Read, change and write the row inside one transaction with the row
 		 * locked, so an administrator's Options save that lands at the same
 		 * moment (switching on read-only mode, say) is never overwritten with
-		 * the values read before it (security review 17 Dec 2026, Low).
+		 * the values read before it. The whole row is loaded after the lock,
+		 * and a refused save is rolled back.
 		 */
+		$this->saved = false;
 		$this->db->transactionStart();
 
 		try {
 			$result = $this->saveLocked($table, $id, $checked['values'], $actor);
-			$this->db->transactionCommit();
+
+			if ($result->isError) {
+				$this->db->transactionRollback();
+			} else {
+				$this->db->transactionCommit();
+			}
 		} catch (\Throwable $e) {
 			$this->db->transactionRollback();
 
 			throw $e;
 		}
 
+		// Only after the commit: cleaned before it, a request running at the
+		// same moment could put the old values back in the cache.
+		if ($this->saved) {
+			$this->clearSystemCache();
+		}
+
 		return $result;
 	}
+
+	/** Set once saveLocked() has stored the row. */
+	private bool $saved = false;
 
 	/**
 	 * @param array<string,string|int> $values Validated allowlisted values.
@@ -150,6 +166,10 @@ final class SetMcpForJOptionsTool extends AbstractTool
 			'SELECT ' . $this->db->quoteName('params') . ' FROM ' . $this->db->quoteName('#__extensions')
 			. ' WHERE ' . $this->db->quoteName('extension_id') . ' = ' . (int) $id . ' FOR UPDATE'
 		)->loadResult();
+
+		if ($raw === null || !$table->load($id)) {
+			return ToolResult::error('Nothing was saved. MCP for J\'s settings could not be loaded.');
+		}
 
 		$stored = json_decode((string) $raw, true);
 		$stored = \is_array($stored) ? $stored : [];
@@ -195,8 +215,8 @@ final class SetMcpForJOptionsTool extends AbstractTool
 			return ToolResult::error('Nothing was saved. ' . $table->getError());
 		}
 
+		$this->saved = true;
 		$app->triggerEvent('onExtensionAfterSave', ['com_config.component', $table, false]);
-		$this->clearSystemCache();
 
 		$summary = [];
 
