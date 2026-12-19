@@ -1,5 +1,15 @@
 # Changelog
 
+## 🔒 Version 2.18.1 (December 19, 2026)
+
+### 🔒 Security
+- **`fetch_rendered_url` only reads pages of this site.** On some server setups it could be pointed at an address or port other than the site, and it followed redirects to any address. Now, when the site has a Live Site URL, it fetches from that address; when it has none, it always fetches from this server itself, on the standard http or https port, so the web server answers with the same site the AI app is connected to. Pages must be inside the site's own folder, server status pages are never fetched, redirects are followed only within the site (at most 3), at most 1.5 MB of a page is read, one fetch runs at a time with a 20-second limit, and a failed fetch no longer reports the address it tried. Found in our own security review. Update when you can.
+  - ⚠️ Without a Live Site URL the page is fetched from this server directly, not through a CDN or proxy in front of it. If the tool now says it only fetches on the standard port, or the fetch fails with a certificate or connection error (common behind Cloudflare with an Origin CA certificate or Flexible SSL, or for a container behind a proxy), set the Live Site URL: `$live_site` in the site's `configuration.php` (Joomla has no field for it in Global Configuration). Then the page is fetched through that address, as before.
+
+### 🐛 Fixed
+- **`fetch_rendered_url` on a site without a Live Site URL fetched relative paths from `/api/`.** Under Joomla's API application the site root ends in `/api/`, so `"about-us"` was fetched as `/api/about-us` and answered 404. Relative paths now resolve against the site's real root. Full URLs were not affected.
+- **`fetch_rendered_url` no longer fails on a page that isn't UTF-8**, or when the 1.5 MB cut falls inside a character; the call used to end with a general error. Characters that aren't valid UTF-8 are replaced.
+
 ## 🚀 Version 2.18.0 (December 18, 2026)
 
 ### 🚀 Added
