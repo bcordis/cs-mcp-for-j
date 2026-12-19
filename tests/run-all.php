@@ -18,6 +18,7 @@ $tests = [
 	'tool-list-mode-test.php',
 	'schemaorg-guard.php',
 	'own-options-test.php',
+	'fetch-guard.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

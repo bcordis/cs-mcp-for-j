@@ -13,7 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\System;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
-use Joomla\CMS\Http\HttpFactory;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\User;
 
@@ -22,23 +22,51 @@ use Joomla\CMS\User\User;
  * writes worked — e.g. confirm a Schema.org JSON-LD block actually appears
  * in <head>, or that a meta description landed on the article.
  *
- * Restricted to the SAME ORIGIN as the Joomla site (no SSRF to internal
- * services, no external proxy). Optionally extracts JSON-LD blocks since
- * that's the dominant verification use case.
+ * Restricted to this site (no SSRF to internal services, no external proxy).
+ * Without a Live Site URL, Uri::root() comes from the request's Host header,
+ * which the caller controls (and on Apache so do SERVER_NAME and SERVER_PORT),
+ * so the request is never sent where that header points: see siteTarget().
+ * Optionally extracts JSON-LD blocks since that's the dominant verification
+ * use case.
  */
 final class FetchRenderedUrlTool extends AbstractTool
 {
 	private const MAX_BYTES = 1_500_000; // ~1.5 MB cap so agents don't pull a full image gallery
 
+	private const MAX_REDIRECTS = 3;
+
+	/** Seconds. The fetch holds this PHP worker while another one serves the page. */
+	private const MAX_TIMEOUT = 20;
+
+	/** Joomla 4+ has no field for it in Global Configuration; it is set in configuration.php. */
+	private const LIVE_SITE_HINT = 'If the site is reached at another address or port, set it as the Live Site URL: $live_site in the site\'s configuration.php, e.g. public $live_site = \'https://www.example.com\';';
+
+	/**
+	 * Server status pages that answer requests from the server itself
+	 * (Apache "Require local", cPanel, nginx, PHP-FPM). The fetch comes from
+	 * this server, so they are never fetched, whatever the site root.
+	 */
+	private const SERVER_PAGES = ['server-status', 'server-info', 'whm-server-status', 'balancer-manager', 'ldap-status', 'nginx_status', 'nginx-status', 'basic_status', 'stub_status', 'fpm-status', 'php-fpm-status', 'ping'];
+
+	/**
+	 * PHP-FPM's usual status path. Refused only as the whole path at the domain
+	 * root (where FPM answers it), so a page that merely starts with "status/"
+	 * still works.
+	 */
+	private const SERVER_PATHS = ['/status'];
+
 	public function getName(): string { return 'fetch_rendered_url'; }
 
 	public function getDescription(): string
 	{
-		return 'Fetch a rendered page from this same Joomla site (same-origin only — no SSRF). '
+		return 'Fetch a rendered page from this same Joomla site (same site only — no SSRF). '
 			. 'REQUIRED ARG: path (relative path OR full URL on this site; url is also accepted as a '
-			. 'convenience alias). A relative path is resolved against the Joomla install root '
-			. '(e.g. "my-article-alias", "/about-us", "index.php?option=..."). A full URL must point '
-			. 'at the same host as the Joomla site or the call is refused. Optional: '
+			. 'convenience alias). A relative path is resolved against the site root '
+			. '(e.g. "my-article-alias", "/about-us", "index.php?option=..."). A full URL must be on the '
+			. 'site\'s own address, scheme and port, under the site\'s folder, or the call is refused. The site '
+			. 'is the Live Site URL ($live_site in configuration.php) when one is set; otherwise the address '
+			. 'this request came in on, fetched from this server itself on the standard http/https port. '
+			. 'Redirects are followed only within the site, at most 3. One fetch at a time per site. Optional: '
 			. 'extract_jsonld=true returns parsed JSON-LD blocks from <script type="application/ld+json"> '
 			. 'tags so the agent can verify Schema.org writes landed without re-grepping the HTML. '
 			. 'Response cap ~1.5 MB. NOTE for 4SEO verification: when checking that a custom meta '
@@ -57,7 +85,7 @@ final class FetchRenderedUrlTool extends AbstractTool
 				'url'            => ['type' => 'string', 'description' => 'Alias for path; pass a full URL on the same host as the Joomla site.'],
 				'extract_jsonld' => ['type' => 'boolean', 'description' => 'If true, also return parsed JSON-LD blocks. Default false.'],
 				'include_html'   => ['type' => 'boolean', 'description' => 'If false, omit the raw HTML body from the response (handy when only extract_jsonld is needed). Default true.'],
-				'timeout'        => ['type' => 'integer', 'description' => 'HTTP request timeout in seconds. Default 15, max 60.'],
+				'timeout'        => ['type' => 'integer', 'description' => 'HTTP request timeout in seconds, for the whole call including redirects. Default 15, max 20.'],
 			],
 			'additionalProperties' => false,
 		];
@@ -74,58 +102,107 @@ final class FetchRenderedUrlTool extends AbstractTool
 		$path        = $pathRaw;
 		$extractJ    = (bool) ($arguments['extract_jsonld'] ?? false);
 		$includeHtml = !isset($arguments['include_html']) || (bool) $arguments['include_html'];
-		$timeout     = max(1, min(60, (int) ($arguments['timeout'] ?? 15)));
+		$timeout     = max(1, min(self::MAX_TIMEOUT, (int) ($arguments['timeout'] ?? 15)));
 
-		// Normalise to absolute URL on this site, then sanity-check the host.
-		$siteRoot = rtrim(Uri::root(), '/');
-		$siteHost = strtolower((string) parse_url($siteRoot, PHP_URL_HOST));
-
-		$absoluteUrl = $path;
-		if (!preg_match('#^https?://#i', $path)) {
-			if (str_starts_with($path, '/')) {
-				$absoluteUrl = $siteRoot . $path;
-			} else {
-				$absoluteUrl = $siteRoot . '/' . $path;
-			}
-		}
-
-		$urlHost = strtolower((string) parse_url($absoluteUrl, PHP_URL_HOST));
-		if ($urlHost !== $siteHost) {
-			return ToolResult::error('Refusing to fetch off-site URL. Got host=' . $urlHost . ', expected ' . $siteHost);
+		// Backslashes, spaces and control characters are read differently by
+		// parse_url() and curl; a real page address never needs them raw.
+		if (preg_match('#[\\\\\s[:cntrl:]]#', $path) === 1 || strlen($path) > 4000) {
+			return ToolResult::error('path must be a plain URL or path: no spaces, backslashes or control characters (percent-encode them), at most 4000 characters.');
 		}
 
 		try {
-			$http     = HttpFactory::getHttp();
-			$response = $http->get($absoluteUrl, [], $timeout);
-		} catch (\Throwable $e) {
-			return ToolResult::error('HTTP fetch failed: ' . $this->exceptionTextForClient($e, $actor));
+			$siteRoot = $this->siteRoot();
+			$target   = $this->siteTarget($siteRoot);
+		} catch (\RuntimeException $e) {
+			return ToolResult::error($e->getMessage());
 		}
 
-		$body   = (string) $response->body;
-		$bytes  = strlen($body);
-		$status = (int) $response->code;
-
-		if ($bytes > self::MAX_BYTES) {
-			$body = substr($body, 0, self::MAX_BYTES);
+		// Normalise to absolute URL on this site, then check it is this site.
+		if (preg_match('#^https?://#i', $path) === 1) {
+			$absoluteUrl = $path;
+		} elseif (str_starts_with($path, '//') || preg_match('#^[a-z][a-z0-9+.-]*://#i', $path) === 1) {
+			return ToolResult::error('Refusing to fetch: pass a path on this site or a full http(s) URL on it.');
+		} else {
+			$absoluteUrl = $siteRoot . ltrim($path, '/');
 		}
 
-		// Joomla's HTTP response stores headers as either string or array
-		// (multi-value headers come back as arrays). Casting an array to
-		// string emits a PHP warning, which corrupted the JSON-RPC envelope
-		// in v1.5.0 — see the ob_start guard in McpController for the
-		// structural fix; this is the local fix.
-		$ctRaw = $response->headers['Content-Type']
-			?? $response->headers['content-type']
-			?? '';
-		$contentType = is_array($ctRaw) ? implode(', ', $ctRaw) : (string) $ctRaw;
+		if (!$this->sameSite($absoluteUrl, $target, false)) {
+			return ToolResult::error('Refusing to fetch: that is not a page of this site. Pass a path, or a full URL on '
+				. $target['scheme'] . '://' . $target['host'] . ($target['port'] !== $this->defaultPort($target['scheme']) ? ':' . $target['port'] : '')
+				. $target['path'] . ' (no user name or password, not a server status page).');
+		}
+
+		// One fetch at a time: each holds this PHP worker while another one
+		// serves the page, and a small pool must not be filled with them.
+		$lock = $this->lock();
+
+		if ($lock === false) {
+			return ToolResult::error('Another fetch_rendered_url call is still running on this site. Try again in a moment.');
+		}
+
+		$deadline  = microtime(true) + $timeout;
+		$redirects = [];
+		$refused   = null;
+
+		try {
+			while (true) {
+				$response = $this->fetch($absoluteUrl, $target, max(1, (int) ceil($deadline - microtime(true))));
+
+				if (!\in_array($response['status'], [301, 302, 303, 307, 308], true) || $response['location'] === '') {
+					break;
+				}
+
+				$next   = $this->resolveLocation($absoluteUrl, $response['location']);
+				$onSite = $this->sameSite($next, $target, true);
+
+				if (!$onSite || \count($redirects) >= self::MAX_REDIRECTS || microtime(true) >= $deadline) {
+					$refused = [
+						'to'       => mb_scrub($next, 'UTF-8'),
+						'followed' => false,
+						'why'      => !$onSite
+							? 'It leaves this site, and this tool only reads pages of this site.'
+							: (\count($redirects) >= self::MAX_REDIRECTS ? 'More than ' . self::MAX_REDIRECTS . ' redirects.' : 'Out of time.'),
+					];
+					break;
+				}
+
+				$redirects[] = $next;
+				$absoluteUrl = $next;
+			}
+		} catch (\RuntimeException $e) {
+			return ToolResult::error('HTTP fetch failed: ' . $e->getMessage());
+		} finally {
+			if (\is_resource($lock)) {
+				flock($lock, LOCK_UN);
+				fclose($lock);
+			}
+		}
+
+		// A page in another encoding, or the 1.5 MB cut inside a character,
+		// would make the JSON answer fail; keep what is valid UTF-8.
+		$body   = mb_scrub($response['body'], 'UTF-8');
+		$bytes  = strlen($response['body']);
+		$status = $response['status'];
+
+		// The URL may come from the site's own Location header, in any bytes.
+		$absoluteUrl = mb_scrub($absoluteUrl, 'UTF-8');
+		$redirects   = array_map(static fn (string $u): string => mb_scrub($u, 'UTF-8'), $redirects);
 
 		$result = [
 			'url'          => $absoluteUrl,
 			'status'       => $status,
 			'bytes'        => $bytes,
-			'truncated'    => $bytes > self::MAX_BYTES,
-			'content_type' => $contentType,
+			'truncated'    => $response['truncated'],
+			'content_type' => mb_scrub($response['content_type'], 'UTF-8'),
 		];
+
+		if ($redirects !== []) {
+			$result['redirects_followed'] = $redirects;
+		}
+
+		if ($refused !== null) {
+			$result['redirect'] = $refused;
+		}
 
 		if ($extractJ) {
 			$jsonld = [];
@@ -160,6 +237,414 @@ final class FetchRenderedUrlTool extends AbstractTool
 		}
 
 		return ToolResult::json($result);
+	}
+
+	/**
+	 * The public site root, with a trailing slash. Under the API application
+	 * Uri::root() ends in /api/, which is not where visitors are. A Live Site
+	 * URL is the site's own root as written, even if its folder is "api".
+	 */
+	private function siteRoot(): string
+	{
+		if ($this->liveSite() !== '') {
+			return rtrim($this->liveSite(), '/') . '/';
+		}
+
+		return rtrim((string) preg_replace('#/api/?$#', '/', Uri::root()), '/') . '/';
+	}
+
+	private function liveSite(): string
+	{
+		return trim((string) Factory::getApplication()->get('live_site', ''));
+	}
+
+	/**
+	 * Where the page may be fetched from.
+	 *
+	 * With a Live Site URL ($live_site in configuration.php): that address, as
+	 * the site owner wrote it, at the address its name resolves to.
+	 *
+	 * Without one, Uri::root() comes from the request's Host header, which the
+	 * caller controls, and on Apache and LiteSpeed so are SERVER_NAME and
+	 * SERVER_PORT. So the Host name is never looked up and its port is never
+	 * used: the request goes to this server's own address (SERVER_ADDR, the
+	 * address this request actually arrived on) on the standard port for the
+	 * scheme, with the Host name in the request. The web server then picks the
+	 * same site that is answering this request. A Host with any other port is
+	 * refused.
+	 *
+	 * Link-local addresses (cloud metadata) never pass, also when embedded in
+	 * an IPv6 address. The request is pinned to the checked address, and
+	 * fetch() checks the address it connected to.
+	 *
+	 * @return array{scheme:string,host:string,port:int,ip:string,path:string}
+	 */
+	private function siteTarget(string $root): array
+	{
+		$scheme = strtolower((string) parse_url($root, PHP_URL_SCHEME));
+		$host   = rtrim(strtolower(trim((string) parse_url($root, PHP_URL_HOST), '[]')), '.'); // "site." is "site" to a web server
+		$port   = (int) (parse_url($root, PHP_URL_PORT) ?: $this->defaultPort($scheme));
+		$path   = '/' . trim((string) parse_url($root, PHP_URL_PATH), '/');
+		$path   = rtrim($path, '/') . '/';
+
+		if (!\in_array($scheme, ['http', 'https'], true) || $host === '') {
+			throw new \RuntimeException('This site\'s address could not be worked out. ' . self::LIVE_SITE_HINT);
+		}
+
+		if ($this->liveSite() === '') {
+			$ip = trim((string) ($_SERVER['SERVER_ADDR'] ?? ''), '[]');
+
+			if ($port !== $this->defaultPort($scheme) || filter_var($ip, FILTER_VALIDATE_IP) === false || $this->isLinkLocal($ip)) {
+				throw new \RuntimeException('Refusing to fetch: without a Live Site URL this tool only fetches from this server\'s own address on the standard http/https port. ' . self::LIVE_SITE_HINT);
+			}
+
+			// Behind a local proxy (this server's address is loopback), a server
+			// block that listens only on 127.0.0.1 is usually named by an IP,
+			// "localhost", a one-word name or an internal suffix; a real site's
+			// Host has a dot. (A trailing dot was already taken off $host.)
+			if ($this->isLoopback($ip) && (filter_var($host, FILTER_VALIDATE_IP) !== false || !str_contains($host, '.') || preg_match('/\.(localhost|localdomain|local|internal)$/', $host) === 1)) {
+				throw new \RuntimeException('Refusing to fetch: this request\'s address is a local name, not the site\'s. ' . self::LIVE_SITE_HINT);
+			}
+
+			return ['scheme' => $scheme, 'host' => $host, 'port' => $port, 'ip' => $ip, 'path' => $path];
+		}
+
+		if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+			$ips = [$host];
+		} else {
+			$ips = gethostbynamel($host) ?: [];
+
+			foreach ((array) @dns_get_record($host, DNS_AAAA) as $record) {
+				if (isset($record['ipv6'])) {
+					$ips[] = (string) $record['ipv6'];
+				}
+			}
+		}
+
+		if ($ips === []) {
+			throw new \RuntimeException('Could not look up the Live Site URL\'s address (' . $host . ').');
+		}
+
+		foreach ($ips as $ip) {
+			if ($this->isLinkLocal($ip)) {
+				throw new \RuntimeException('Refusing to fetch: the Live Site URL resolves to a link-local address.');
+			}
+		}
+
+		return ['scheme' => $scheme, 'host' => $host, 'port' => $port, 'ip' => $ips[0], 'path' => $path];
+	}
+
+	private function isLoopback(string $ip): bool
+	{
+		$bin = @inet_pton($ip);
+
+		return $bin !== false && ((\strlen($bin) === 4 && \ord($bin[0]) === 127) || $bin === inet_pton('::1')
+			|| (\strlen($bin) === 16 && str_starts_with(bin2hex($bin), '00000000000000000000ffff7f')));
+	}
+
+	private function defaultPort(string $scheme): int
+	{
+		return $scheme === 'https' ? 443 : 80;
+	}
+
+	/**
+	 * 169.254.0.0/16 or fe80::/10, also as the IPv4 address inside an IPv6 one
+	 * (mapped, compatible, NAT64, 6to4, Teredo). Compared as bytes, so leading
+	 * zeros and short forms can't hide it. Not an IP address at all: refused.
+	 */
+	private function isLinkLocal(string $ip): bool
+	{
+		$bin = @inet_pton($ip);
+
+		if ($bin === false) {
+			return true;
+		}
+
+		$v4LinkLocal = static fn (string $four): bool => \strlen($four) === 4 && \ord($four[0]) === 169 && \ord($four[1]) === 254;
+
+		if (\strlen($bin) === 4) {
+			return $v4LinkLocal($bin);
+		}
+
+		if (\ord($bin[0]) === 0xfe && (\ord($bin[1]) & 0xc0) === 0x80) {
+			return true;
+		}
+
+		$hex      = bin2hex($bin);
+		$embedded = [];
+
+		if (str_starts_with($hex, '00000000000000000000')) {
+			$embedded[] = substr($bin, 12, 4); // ::ffff:a.b.c.d and ::a.b.c.d
+		}
+
+		if (str_starts_with($hex, '0064ff9b')) {
+			$embedded[] = substr($bin, 12, 4); // 64:ff9b::/96 and 64:ff9b:1::/48
+		}
+
+		if (str_starts_with($hex, '2002')) {
+			$embedded[] = substr($bin, 2, 4); // 6to4
+		}
+
+		if (str_starts_with($hex, '20010000')) {
+			$embedded[] = substr($bin, 4, 4);             // Teredo server
+			$embedded[] = ~substr($bin, 12, 4);           // Teredo client (inverted)
+		}
+
+		foreach ($embedded as $four) {
+			if ($v4LinkLocal($four)) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * The URL is a page of this site: http(s), the site's host and port (or,
+	 * for a redirect from the site itself, the standard port of the other
+	 * scheme, so an http root may follow its own redirect to https), no user
+	 * name or password, a path inside the site's folder once decoded and
+	 * dot-segments removed, and not a server status page.
+	 */
+	private function sameSite(string $url, array $target, bool $otherScheme): bool
+	{
+		$parts = parse_url($url);
+
+		if (!\is_array($parts) || isset($parts['user']) || isset($parts['pass'])) {
+			return false;
+		}
+
+		$scheme = strtolower((string) ($parts['scheme'] ?? ''));
+		$host   = rtrim(strtolower(trim((string) ($parts['host'] ?? ''), '[]')), '.');
+		$port   = (int) ($parts['port'] ?? $this->defaultPort($scheme));
+
+		if (!\in_array($scheme, ['http', 'https'], true) || $host !== $target['host']) {
+			return false;
+		}
+
+		$samePort = $scheme === $target['scheme'] && $port === $target['port'];
+
+		if (!$samePort && !($otherScheme && $port === $this->defaultPort($scheme))) {
+			return false;
+		}
+
+		$path = $this->normalPath((string) ($parts['path'] ?? '/'));
+
+		if ($path === null || !str_starts_with($path . '/', $target['path'])) {
+			return false;
+		}
+
+		$first = strtolower(explode('/', ltrim(substr($path, \strlen($target['path']) - 1), '/'))[0]);
+		$top   = strtolower(explode('/', ltrim($path, '/'))[0]);
+
+		return !\in_array($first, self::SERVER_PAGES, true) && !\in_array($top, self::SERVER_PAGES, true)
+			&& !\in_array(strtolower($path), self::SERVER_PATHS, true);
+	}
+
+	/**
+	 * The path as the web server matches it: percent-decoded once, repeated
+	 * slashes merged, "." and ".." resolved. Null for a path no page has
+	 * (a decoded NUL, backslash or "..' above the root).
+	 */
+	private function normalPath(string $path): ?string
+	{
+		$decoded = rawurldecode($path);
+
+		if (preg_match('#[\x00\\\\]#', $decoded) === 1) {
+			return null;
+		}
+
+		$out = [];
+
+		foreach (explode('/', $decoded) as $segment) {
+			if ($segment === '' || $segment === '.') {
+				continue;
+			}
+
+			if ($segment === '..') {
+				if ($out === []) {
+					return null;
+				}
+
+				array_pop($out);
+				continue;
+			}
+
+			$out[] = $segment;
+		}
+
+		return '/' . implode('/', $out);
+	}
+
+	private function resolveLocation(string $from, string $location): string
+	{
+		if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $location) === 1) {
+			return $location;
+		}
+
+		$scheme = (string) parse_url($from, PHP_URL_SCHEME);
+
+		if (str_starts_with($location, '//')) {
+			return $scheme . ':' . $location;
+		}
+
+		$port   = parse_url($from, PHP_URL_PORT);
+		$host   = (string) parse_url($from, PHP_URL_HOST);
+		$origin = $scheme . '://' . $host . ($port ? ':' . $port : '');
+
+		if (str_starts_with($location, '/')) {
+			return $origin . $location;
+		}
+
+		$path = (string) (parse_url($from, PHP_URL_PATH) ?: '/');
+
+		// "?x" replaces only the query; "#x" keeps the page.
+		if (str_starts_with($location, '?') || str_starts_with($location, '#')) {
+			$query = parse_url($from, PHP_URL_QUERY);
+
+			return $origin . $path . (str_starts_with($location, '#') && $query ? '?' . $query : '') . $location;
+		}
+
+		$dir = (string) preg_replace('#[^/]*$#', '', $path);
+
+		return $origin . $dir . $location;
+	}
+
+	/**
+	 * An exclusive, non-blocking lock in Joomla's temp folder: false when
+	 * another fetch holds it, null when no lock file can be made (the fetch
+	 * then goes ahead unlocked rather than not at all).
+	 *
+	 * @return resource|false|null
+	 */
+	private function lock()
+	{
+		// The site's own temp folder, never a shared one another account could lock.
+		$dir    = (string) (Factory::getApplication()->get('tmp_path') ?: (\defined('JPATH_ROOT') ? JPATH_ROOT . '/tmp' : sys_get_temp_dir()));
+		$handle = @fopen(rtrim($dir, '/\\') . '/csmcpforj-fetch-rendered-url.lock', 'c');
+
+		if ($handle === false) {
+			return null;
+		}
+
+		if (!flock($handle, LOCK_EX | LOCK_NB)) {
+			fclose($handle);
+
+			return false;
+		}
+
+		return $handle;
+	}
+
+	/**
+	 * One GET, pinned to the checked address, never following a redirect,
+	 * reading at most MAX_BYTES.
+	 *
+	 * @return array{status:int,body:string,location:string,content_type:string,truncated:bool}
+	 */
+	private function fetch(string $url, array $target, int $timeout): array
+	{
+		if (!\function_exists('curl_init')) {
+			throw new \RuntimeException('fetch_rendered_url needs PHP\'s curl extension.');
+		}
+
+		$scheme      = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+		$port        = (int) (parse_url($url, PHP_URL_PORT) ?: $this->defaultPort($scheme));
+		$body        = '';
+		$location    = '';
+		$contentType = '';
+		$truncated   = false;
+		$ip          = str_contains($target['ip'], ':') ? '[' . $target['ip'] . ']' : $target['ip'];
+		$ch          = curl_init($url);
+		$app         = Factory::getApplication();
+
+		// Joomla's outbound proxy (Global Configuration → Server) is used only for
+		// the site's own Live Site URL: through a proxy the address can't be pinned.
+		$proxied = $this->liveSite() !== '' && (int) $app->get('proxy_enable', 0) === 1 && trim((string) $app->get('proxy_host', '')) !== '';
+
+		if ($proxied) {
+			curl_setopt($ch, CURLOPT_PROXY, trim((string) $app->get('proxy_host')) . ':' . (int) $app->get('proxy_port', 8080));
+
+			if (trim((string) $app->get('proxy_user', '')) !== '') {
+				curl_setopt($ch, CURLOPT_PROXYUSERPWD, $app->get('proxy_user') . ':' . $app->get('proxy_pass', ''));
+			}
+		} else {
+			// No proxy from the environment either. RESOLVE pins the name (an IP
+			// address as host needs no pin, and libcurl refuses one for it);
+			// CONNECT_TO forces every connection to the checked address before
+			// anything is sent, whatever host curl parses.
+			curl_setopt($ch, CURLOPT_PROXY, '');
+
+			if (filter_var($target['host'], FILTER_VALIDATE_IP) === false) {
+				curl_setopt($ch, CURLOPT_RESOLVE, [$target['host'] . ':' . $port . ':' . $ip]);
+			}
+
+			curl_setopt($ch, CURLOPT_CONNECT_TO, ['::' . $ip . ':' . $port]);
+		}
+
+		// An old libcurl takes any reply as an HTTP/0.9 body.
+		if (\defined('CURLOPT_HTTP09_ALLOWED')) {
+			curl_setopt($ch, CURLOPT_HTTP09_ALLOWED, false);
+		}
+
+		curl_setopt_array($ch, [
+			CURLOPT_FOLLOWLOCATION => false,
+			CURLOPT_PROTOCOLS      => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+			CURLOPT_CONNECTTIMEOUT => min(10, $timeout),
+			CURLOPT_TIMEOUT        => $timeout,
+			CURLOPT_HTTPHEADER     => ['User-Agent: Mozilla/5.0 (cs-mcp-for-j fetch_rendered_url)'],
+			CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$location, &$contentType): int {
+				if (stripos($line, 'Location:') === 0) {
+					$location = trim(substr($line, 9));
+				} elseif (stripos($line, 'Content-Type:') === 0) {
+					$contentType = trim(substr($line, 13));
+				}
+
+				return \strlen($line);
+			},
+			CURLOPT_WRITEFUNCTION  => static function ($ch, string $chunk) use (&$body, &$truncated): int {
+				$room = self::MAX_BYTES - \strlen($body);
+
+				if (\strlen($chunk) > $room) {
+					$body     .= substr($chunk, 0, max(0, $room));
+					$truncated = true;
+
+					return 0;
+				}
+
+				$body .= $chunk;
+
+				return \strlen($chunk);
+			},
+		]);
+
+		// The same CA bundle Joomla's own HTTP client uses, where it ships one.
+		if (class_exists(\Composer\CaBundle\CaBundle::class)) {
+			$ca = \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath();
+			curl_setopt($ch, is_dir($ca) ? CURLOPT_CAPATH : CURLOPT_CAINFO, $ca);
+		}
+
+		curl_exec($ch);
+		$errno  = curl_errno($ch);
+		$status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+
+		if ($errno !== 0 && !$truncated) {
+			// curl_strerror() names the kind of failure without the address or port.
+			// Without a Live Site URL the fetch goes straight to this server, which
+			// fails behind Cloudflare (Origin CA certificate, Flexible SSL) or a proxy
+			// in front of a container; the Live Site URL is the way out.
+			throw new \RuntimeException('Could not fetch the page: ' . curl_strerror($errno) . '.'
+				. ($this->liveSite() === '' ? ' The page was fetched from this server directly, not through a CDN or proxy in front of it. ' . self::LIVE_SITE_HINT : ''));
+		}
+
+		// Belt and braces: the connection must have gone to the checked address.
+		$used = trim((string) curl_getinfo($ch, CURLINFO_PRIMARY_IP), '[]');
+
+		if (!$proxied && $used !== '' && @inet_pton($used) !== @inet_pton($target['ip'])) {
+			throw new \RuntimeException('Refusing the page: the connection did not go to the address that was checked.');
+		}
+
+		return ['status' => $status, 'body' => $body, 'location' => $location, 'content_type' => $contentType, 'truncated' => $truncated];
 	}
 
 	/**
