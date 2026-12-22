@@ -106,8 +106,11 @@ final class ArgumentSecretGuard
 	private static function walk(mixed $value, array $secrets): void
 	{
 		if (is_string($value)) {
+			// Percent-escapes in either case (%2f, %2F) compare the same.
+			$upper = str_contains($value, '%') ? (string) preg_replace_callback('/%[0-9a-f]{2}/i', static fn (array $m): string => strtoupper($m[0]), $value) : $value;
+
 			foreach ($secrets as $secret) {
-				if (str_contains($value, $secret)) {
+				if (str_contains($value, $secret) || str_contains($upper, $secret)) {
 					throw new \RuntimeException(
 						'Refused: tool arguments contain a value that matches a credential held by '
 						. 'this MCP session. This usually indicates a prompt-injection attempt where '
