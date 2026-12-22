@@ -228,6 +228,13 @@ check(str_contains($p, 'if (!self::isSuperUser()) {') && strpos($p, 'isSuperUser
 check(str_contains($s, "return \$user !== null && \$user->authorise('core.admin');"), 'logs: isSuperUser = global core.admin');
 check(str_contains(src($admin . 'View/Logs/HtmlView.php'), "if (\$user->authorise('core.admin')) {\n\t\t\t\t\t\$toolbar->popupButton('clear-all'"), 'logs: Clear All button for Super Users only');
 
+// Form filter: when the item's form can't load, strings still go through the user's Text Filters.
+$s = src($admin . 'MCP/AbstractTool.php');
+$f = substr($s, (int) strpos($s, 'protected function csmcpApplyFormTextFilters('), 1400);
+check(str_contains($f, 'ComponentHelper::filterText($value)'), 'form filter: fallback is filterText');
+check(substr_count($f, 'return $noForm($data);') === 4, 'form filter: all four no-form exits use the fallback');
+check(!preg_match('/\breturn \$data;/', substr($f, 0, (int) strpos($f, 'FormDataFilter::decodeJsonGroups'))), 'form filter: no unfiltered early return');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
