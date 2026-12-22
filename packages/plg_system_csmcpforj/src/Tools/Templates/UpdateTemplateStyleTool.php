@@ -149,6 +149,8 @@ final class UpdateTemplateStyleTool extends AbstractTool
 		}
 
 		if (array_key_exists('home', $arguments)) {
+			// Joomla's style form unsets home for anyone without Edit State.
+			$this->requireCoreAction($actor, 'core.edit.state', 'com_templates', 'change the default template style');
 			$home = $this->validateHome($arguments['home'], $row);
 			if ($home !== (string) $row['home']) {
 				$updates['home'] = $home;
