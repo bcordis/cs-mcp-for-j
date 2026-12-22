@@ -36,6 +36,16 @@ use Joomla\Utilities\IpHelper;
  * Status values: success, info, warning, error. Sources: oauth (the
  * authorization server), auth (credentials arriving at the MCP endpoint),
  * mcp (JSON-RPC traffic and tool calls).
+ *
+ * Anonymous entries (no signed-in user and no OAuth app: discovery, refused
+ * registrations, the 401 challenge, ...) can be caused by anyone, so they
+ * must never crowd out the record of what signed-in accounts did:
+ *   - at most ANON_PER_HOUR of them per event, status and address in an
+ *     hour; the last one written says that further ones are not logged;
+ *   - when the log is over MAX_ROWS, purge() removes the oldest anonymous
+ *     info/success rows first, then the oldest anonymous warning/error rows,
+ *     and only then the oldest rows of any kind, so the cap never removes an
+ *     entry with a user or an app on it while an anonymous one is left.
  */
 final class ActivityLog
 {
@@ -49,6 +59,17 @@ final class ActivityLog
 
 	/** Roughly one write in this many also purges old rows. */
 	private const PURGE_ONE_IN = 50;
+
+	/** Anonymous entries kept per event, status and address in one hour. */
+	public const ANON_PER_HOUR = 20;
+
+	/**
+	 * Over MAX_ROWS, rows go in this order: anonymous info/success, then
+	 * anonymous warning/error, then any (null: no filter), oldest first.
+	 */
+	private const EVICTION_ORDER = [['info', 'success'], ['warning', 'error'], null];
+
+	public const THROTTLE_NOTE = ' (Limit reached: more entries like this from this address are not logged for the next hour.)';
 
 	private const MAX_SUMMARY = 500;
 	private const MAX_DETAILS = 65000;
@@ -215,6 +236,18 @@ final class ActivityLog
 		try {
 			$db = Factory::getContainer()->get(DatabaseInterface::class);
 
+			if (self::isAnonymous($row)) {
+				$verdict = self::throttle(self::recentAnonymous($db, $row), self::ANON_PER_HOUR);
+
+				if ($verdict === 'skip') {
+					return;
+				}
+
+				if ($verdict === 'last') {
+					$row->summary = mb_substr($row->summary, 0, self::MAX_SUMMARY - mb_strlen(self::THROTTLE_NOTE)) . self::THROTTLE_NOTE;
+				}
+			}
+
 			// $row is a variable on purpose: insertObject() takes it by
 			// reference, and a cast literal there is a fatal Error in PHP 8
 			// (the 2.9.0 OAuth bug this log was built to expose).
@@ -230,7 +263,47 @@ final class ActivityLog
 		}
 	}
 
-	/** Delete rows past the retention period, and anything beyond MAX_ROWS. */
+	/** An entry with no signed-in user and no OAuth app on it: anyone can cause one. */
+	public static function isAnonymous(object $row): bool
+	{
+		return (int) ($row->user_id ?? 0) === 0 && (string) ($row->client_id ?? '') === '';
+	}
+
+	/**
+	 * What to do with an anonymous entry, given how many like it ($recent)
+	 * were written in the last hour: 'write', 'last' (write it, saying the
+	 * limit is reached) or 'skip'.
+	 */
+	public static function throttle(int $recent, int $limit): string
+	{
+		if ($recent < $limit - 1) {
+			return 'write';
+		}
+
+		return $recent === $limit - 1 ? 'last' : 'skip';
+	}
+
+	/** Anonymous entries with this row's event, status and address in the last hour (counted up to ANON_PER_HOUR). */
+	private static function recentAnonymous(DatabaseInterface $db, object $row): int
+	{
+		$query = $db->getQuery(true)
+			->select($db->quoteName('id'))
+			->from($db->quoteName(self::TABLE))
+			->where($db->quoteName('created') . ' >= ' . $db->quote(gmdate('Y-m-d H:i:s', time() - 3600)))
+			->where($db->quoteName('event') . ' = ' . $db->quote($row->event))
+			->where($db->quoteName('status') . ' = ' . $db->quote($row->status))
+			->where($db->quoteName('ip') . ' = ' . $db->quote($row->ip))
+			->where($db->quoteName('user_id') . ' = 0')
+			->where($db->quoteName('client_id') . ' = ' . $db->quote(''))
+			->setLimit(self::ANON_PER_HOUR);
+
+		return \count($db->setQuery($query)->loadColumn() ?: []);
+	}
+
+	/**
+	 * Delete rows past the retention period, then, while the log is over
+	 * MAX_ROWS, the oldest rows in EVICTION_ORDER: anonymous ones first.
+	 */
 	public static function purge(?DatabaseInterface $db = null): void
 	{
 		$db ??= Factory::getContainer()->get(DatabaseInterface::class);
@@ -244,20 +317,48 @@ final class ActivityLog
 				->where($db->quoteName('created') . ' < ' . $db->quote(gmdate('Y-m-d H:i:s', time() - $days * 86400)))
 		)->execute();
 
-		$cutoff = (int) $db->setQuery(
-			$db->getQuery(true)
-				->select($db->quoteName('id'))
-				->from($db->quoteName(self::TABLE))
-				->order($db->quoteName('id') . ' DESC')
-				->setLimit(1, self::MAX_ROWS)
-		)->loadResult();
-
-		if ($cutoff > 0) {
-			$db->setQuery(
+		foreach (self::EVICTION_ORDER as $statuses) {
+			$excess = (int) $db->setQuery(
 				$db->getQuery(true)
-					->delete($db->quoteName(self::TABLE))
-					->where($db->quoteName('id') . ' <= ' . $cutoff)
-			)->execute();
+					->select('COUNT(*)')
+					->from($db->quoteName(self::TABLE))
+			)->loadResult() - self::MAX_ROWS;
+
+			if ($excess <= 0) {
+				return;
+			}
+
+			// Only rows of this kind: anonymous with these statuses, or (null) any row.
+			$ofKind = static function ($query) use ($db, $statuses) {
+				if ($statuses !== null) {
+					$query->where($db->quoteName('user_id') . ' = 0')
+						->where($db->quoteName('client_id') . ' = ' . $db->quote(''))
+						->where($db->quoteName('status') . ' IN (' . implode(',', array_map([$db, 'quote'], $statuses)) . ')');
+				}
+
+				return $query;
+			};
+
+			// The newest row that has to go: the $excess-th oldest of this kind,
+			// or the newest of this kind when there are fewer.
+			$cutoff = (int) $db->setQuery(
+				$ofKind($db->getQuery(true)->select($db->quoteName('id'))->from($db->quoteName(self::TABLE)))
+					->order($db->quoteName('id') . ' ASC')
+					->setLimit(1, $excess - 1)
+			)->loadResult();
+
+			if ($cutoff === 0) {
+				$cutoff = (int) $db->setQuery(
+					$ofKind($db->getQuery(true)->select('MAX(' . $db->quoteName('id') . ')')->from($db->quoteName(self::TABLE)))
+				)->loadResult();
+			}
+
+			if ($cutoff > 0) {
+				$db->setQuery(
+					$ofKind($db->getQuery(true)->delete($db->quoteName(self::TABLE)))
+						->where($db->quoteName('id') . ' <= ' . $cutoff)
+				)->execute();
+			}
 		}
 	}
 

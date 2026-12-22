@@ -1,0 +1,318 @@
+<?php
+
+/**
+ * The activity log under a flood of anonymous requests (entries with no
+ * signed-in user and no OAuth app, which anyone can cause):
+ *  - throttle(): write / last / skip around ANON_PER_HOUR;
+ *  - write(): at most ANON_PER_HOUR anonymous entries per event, status and
+ *    address per hour, the last one saying so; other addresses, other
+ *    statuses, older entries and entries with a user or an app are not held
+ *    back;
+ *  - purge(): over MAX_ROWS, anonymous info/success rows go first, then
+ *    anonymous warning/error rows, and only then rows with a user or app.
+ *
+ * Offline: a small in-memory stand-in for Joomla's database and the few
+ * Joomla classes ActivityLog calls (stubs below).
+ *
+ * Run: php tests/activity-log-flood-test.php
+ */
+
+declare(strict_types=1);
+
+namespace Joomla\Database {
+	interface DatabaseInterface {}
+}
+
+namespace Joomla\Utilities {
+	class IpHelper
+	{
+		public static string $ip = '203.0.113.1';
+
+		public static function getIp(): string
+		{
+			return self::$ip;
+		}
+	}
+}
+
+namespace Joomla\CMS\Component {
+	class ComponentHelper
+	{
+		public static function getParams(string $option): object
+		{
+			return new class {
+				public function get(string $key, $default = null)
+				{
+					return $default;
+				}
+			};
+		}
+	}
+}
+
+namespace Joomla\CMS {
+	class Factory
+	{
+		public static $db;
+
+		public static function getContainer(): object
+		{
+			return new class {
+				public function get(string $id)
+				{
+					return Factory::$db;
+				}
+			};
+		}
+	}
+}
+
+namespace {
+	define('_JEXEC', 1);
+
+	require dirname(__DIR__) . '/packages/com_csmcpforj/admin/src/Log/ActivityLog.php';
+
+	use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
+	use Joomla\CMS\Factory;
+	use Joomla\Database\DatabaseInterface;
+	use Joomla\Utilities\IpHelper;
+
+	/** Just enough of Joomla's query builder for ActivityLog. */
+	final class FakeQuery
+	{
+		public string $type = 'select';
+		public string $select = '';
+		public array $where = [];
+		public string $order = '';
+		public int $limit = 0;
+		public int $offset = 0;
+
+		public function select($s): self { $this->select = (string) $s; return $this; }
+		public function from($t): self { return $this; }
+		public function delete($t = null): self { $this->type = 'delete'; return $this; }
+		public function where($c): self { $this->where[] = (string) $c; return $this; }
+		public function order($o): self { $this->order = (string) $o; return $this; }
+		public function setLimit($limit = 0, $offset = 0): self { $this->limit = (int) $limit; $this->offset = (int) $offset; return $this; }
+	}
+
+	/** An in-memory table that understands the conditions ActivityLog writes. */
+	final class FakeDb implements DatabaseInterface
+	{
+		public array $rows = [];
+		public int $nextId = 1;
+		private ?FakeQuery $query = null;
+
+		public function getQuery($new = false): FakeQuery { return new FakeQuery(); }
+		public function quoteName($name, $as = null): string { return '`' . $name . '`'; }
+		public function quote($text, $escape = true): string { return "'" . str_replace("'", "''", (string) $text) . "'"; }
+		public function setQuery($query, $offset = 0, $limit = 0): self { $this->query = $query; return $this; }
+
+		public function insertObject($table, &$object, $key = null): bool
+		{
+			$object->id = $this->nextId++;
+			$this->rows[$object->id] = clone $object;
+
+			return true;
+		}
+
+		private function matches(object $row, string $cond): bool
+		{
+			if (!preg_match("/^`(\\w+)` (>=|<=|=|<|IN) (.+)$/", $cond, $m)) {
+				throw new \RuntimeException('Fake DB cannot read: ' . $cond);
+			}
+
+			$value = static fn (string $v) => str_starts_with($v, "'") ? str_replace("''", "'", substr($v, 1, -1)) : (int) $v;
+			$have  = $row->{$m[1]};
+
+			if ($m[2] === 'IN') {
+				$list = array_map($value, array_map('trim', explode(',', trim($m[3], '()'))));
+
+				return in_array($have, $list, true);
+			}
+
+			$want = $value($m[3]);
+
+			return match ($m[2]) {
+				'='  => $have == $want,
+				'>=' => $have >= $want,
+				'<=' => $have <= $want,
+				'<'  => $have < $want,
+			};
+		}
+
+		private function selected(): array
+		{
+			$rows = array_filter($this->rows, function (object $r): bool {
+				foreach ($this->query->where as $cond) {
+					if (!$this->matches($r, $cond)) {
+						return false;
+					}
+				}
+
+				return true;
+			});
+
+			ksort($rows);
+
+			if (str_contains($this->query->order, 'DESC')) {
+				$rows = array_reverse($rows, true);
+			}
+
+			$rows = array_values($rows);
+
+			return $this->query->limit > 0 ? array_slice($rows, $this->query->offset, $this->query->limit) : $rows;
+		}
+
+		public function execute(): bool
+		{
+			foreach ($this->selected() as $row) {
+				unset($this->rows[$row->id]);
+			}
+
+			return true;
+		}
+
+		public function loadColumn(): array
+		{
+			return array_map(static fn ($r) => $r->id, $this->selected());
+		}
+
+		public function loadResult()
+		{
+			$rows = $this->selected();
+
+			if ($this->query->select === 'COUNT(*)') {
+				return count($rows);
+			}
+
+			if (str_starts_with($this->query->select, 'MAX(')) {
+				return $rows === [] ? null : max(array_map(static fn ($r) => $r->id, $rows));
+			}
+
+			return $rows === [] ? null : $rows[0]->id;
+		}
+	}
+
+	$pass = 0;
+	$fail = 0;
+
+	$check = static function (bool $ok, string $what) use (&$pass, &$fail): void {
+		if ($ok) {
+			$pass++;
+		} else {
+			$fail++;
+			echo "FAIL: $what\n";
+		}
+	};
+
+	$limit = ActivityLog::ANON_PER_HOUR;
+
+	// 1. throttle() and isAnonymous().
+	$check(ActivityLog::throttle(0, $limit) === 'write', 'first entry written');
+	$check(ActivityLog::throttle($limit - 2, $limit) === 'write', 'below the limit written');
+	$check(ActivityLog::throttle($limit - 1, $limit) === 'last', 'the last one says the limit is reached');
+	$check(ActivityLog::throttle($limit, $limit) === 'skip', 'at the limit skipped');
+	$check(ActivityLog::throttle($limit + 5, $limit) === 'skip', 'over the limit skipped');
+	$check(ActivityLog::isAnonymous((object) ['user_id' => 0, 'client_id' => '']), 'no user, no app: anonymous');
+	$check(!ActivityLog::isAnonymous((object) ['user_id' => 7, 'client_id' => '']), 'user: not anonymous');
+	$check(!ActivityLog::isAnonymous((object) ['user_id' => 0, 'client_id' => 'abc']), 'app: not anonymous');
+
+	// 2. write() throttling.
+	$db          = new FakeDb();
+	Factory::$db = $db;
+	$count       = static fn (callable $f): int => count(array_filter($db->rows, $f));
+
+	for ($i = 0; $i < $limit + 30; $i++) {
+		ActivityLog::info('oauth', 'oauth.discovery', 'Sent the metadata.');
+	}
+
+	$discovery = array_values(array_filter($db->rows, static fn ($r) => $r->event === 'oauth.discovery'));
+	$check(count($discovery) === $limit, 'one address: ' . $limit . ' discovery entries kept per hour (got ' . count($discovery) . ')');
+	$check(str_ends_with(end($discovery)->summary, ActivityLog::THROTTLE_NOTE), 'the last one written says further ones are not logged');
+	$check(!str_contains($discovery[0]->summary, 'Limit reached'), 'earlier ones carry no note');
+
+	ActivityLog::warning('oauth', 'oauth.discovery', 'Refused.');
+	$check($count(static fn ($r) => $r->event === 'oauth.discovery' && $r->status === 'warning') === 1, 'another status has its own allowance');
+
+	ActivityLog::info('auth', 'auth.challenge', 'Answered 401.');
+	$check($count(static fn ($r) => $r->event === 'auth.challenge') === 1, 'another event has its own allowance');
+
+	IpHelper::$ip = '198.51.100.9';
+	ActivityLog::info('oauth', 'oauth.discovery', 'Sent the metadata.');
+	$check($count(static fn ($r) => $r->ip === '198.51.100.9') === 1, 'another address has its own allowance');
+	IpHelper::$ip = '203.0.113.1';
+
+	for ($i = 0; $i < $limit + 10; $i++) {
+		ActivityLog::info('mcp', 'mcp.call', 'Called a tool.', ['user_id' => 42]);
+		ActivityLog::info('oauth', 'oauth.discovery', 'Sent the metadata.', ['client_id' => 'app-1']);
+	}
+
+	$check($count(static fn ($r) => $r->event === 'mcp.call') === $limit + 10, 'entries with a user are never throttled');
+	$check($count(static fn ($r) => $r->client_id === 'app-1') === $limit + 10, 'entries with an app are never throttled');
+
+	foreach ($db->rows as $row) {
+		if ($row->event === 'oauth.discovery' && $row->client_id === '') {
+			$row->created = gmdate('Y-m-d H:i:s', time() - 7200);
+		}
+	}
+
+	ActivityLog::info('oauth', 'oauth.discovery', 'Sent the metadata.');
+	$check($count(static fn ($r) => $r->event === 'oauth.discovery' && $r->client_id === '' && $r->ip === '203.0.113.1' && $r->status === 'info') === $limit + 1, 'entries older than an hour do not count');
+
+	// 3. purge(): anonymous rows go first.
+	$make = static function (FakeDb $db, int $n, int $userId, string $status, string $clientId = ''): void {
+		for ($i = 0; $i < $n; $i++) {
+			$row = (object) ['created' => gmdate('Y-m-d H:i:s'), 'status' => $status, 'source' => 'oauth', 'event' => 'e', 'subject' => '',
+				'summary' => '', 'details' => '', 'user_id' => $userId, 'client_id' => $clientId, 'ip' => '', 'request_id' => '', 'elapsed_ms' => null];
+			$db->insertObject(ActivityLog::TABLE, $row);
+		}
+	};
+
+	$max = 20000;
+
+	// Real entries first (oldest), then a flood of anonymous ones.
+	$db = new FakeDb();
+	$make($db, 3000, 5, 'success');
+	$make($db, 500, 5, 'warning');
+	$make($db, 200, 0, 'success', 'app-1');
+	$make($db, 300, 0, 'warning');
+	$make($db, 18000, 0, 'info');
+	ActivityLog::purge($db);
+
+	$check(count($db->rows) === $max, 'purge: down to MAX_ROWS (got ' . count($db->rows) . ')');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 5)) === 3500, 'purge: every entry with a user kept');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->client_id === 'app-1')) === 200, 'purge: every entry with an app kept');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 0 && $r->client_id === '' && $r->status === 'warning')) === 300, 'purge: anonymous warnings kept while anonymous info rows remain');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 0 && $r->client_id === '' && $r->status === 'info')) === 16000, 'purge: oldest anonymous info rows removed');
+	$check(min(array_keys(array_filter($db->rows, static fn ($r) => $r->status === 'info'))) === 6001, 'purge: the oldest anonymous info rows are the ones removed');
+
+	// Anonymous info rows run out: anonymous warnings go next, then the oldest of any kind.
+	$db = new FakeDb();
+	$make($db, 17000, 5, 'success');
+	$make($db, 3500, 0, 'warning');
+	$make($db, 500, 0, 'info');
+	ActivityLog::purge($db);
+
+	$check(count($db->rows) === $max, 'purge: down to MAX_ROWS, second case');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->status === 'info')) === 0, 'purge: all anonymous info rows gone first');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->status === 'warning')) === 3000, 'purge: then the oldest anonymous warnings');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 5)) === 17000, 'purge: entries with a user untouched');
+
+	$db = new FakeDb();
+	$make($db, 20500, 5, 'success');
+	$make($db, 100, 0, 'info');
+	ActivityLog::purge($db);
+
+	$check(count($db->rows) === $max, 'purge: down to MAX_ROWS, third case');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 0)) === 0, 'purge: anonymous rows gone before any row with a user');
+	$check(min(array_keys($db->rows)) === 501, 'purge: then the oldest rows of any kind');
+
+	$db = new FakeDb();
+	$make($db, 100, 0, 'info');
+	ActivityLog::purge($db);
+	$check(count($db->rows) === 100, 'purge: under MAX_ROWS nothing is removed');
+
+	echo "activity-log-flood: $pass passed, $fail failed\n";
+
+	exit($fail === 0 ? 0 : 1);
+}
