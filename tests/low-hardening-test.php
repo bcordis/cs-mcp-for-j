@@ -154,6 +154,13 @@ $s = src($admin . 'Controller/CatalogController.php');
 check(substr_count($s, "htmlspecialchars((string) \$row['element'], ENT_QUOTES, 'UTF-8')") === 3, 'catalog: element escaped in toggle + uninstall messages');
 check(!preg_match('/setMessage\([^;]*getMessage\(\)\)/', implode('', array_map('src', [$admin . 'Controller/DashboardController.php', $admin . 'Controller/SupportController.php', $admin . 'Controller/CatalogController.php']))), 'no raw exception text in setMessage');
 
+// JSON-RPC batches: at most MAX_BATCH messages, empty batches refused.
+$s = src($admin . 'MCP/Server.php');
+check(str_contains($s, 'private const MAX_BATCH = 10;'), 'Server: MAX_BATCH = 10');
+$h = substr($s, (int) strpos($s, 'public function handle(mixed $message)'));
+check(strpos($h, 'count($message) > self::MAX_BATCH') < strpos($h, 'foreach ($message as $sub)'), 'Server: batch size checked before any message runs');
+check(str_contains($h, "\$message === [] || count(\$message) > self::MAX_BATCH"), 'Server: empty batch refused');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
