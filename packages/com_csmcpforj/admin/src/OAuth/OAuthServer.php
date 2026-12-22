@@ -1059,6 +1059,7 @@ final class OAuthServer
 					'core.login.api'      => $user->authorise('core.login.api'),
 					'csmcpforj.use'       => $user->authorise('csmcpforj.use', 'com_csmcpforj'),
 					'core.manage (com_)'  => $user->authorise('core.manage', 'com_csmcpforj'),
+					'only own permissions' => PermissionHelper::ownPermissionsOnly(),
 					'core.api (com_)'     => PermissionHelper::joomlaChecksApiAccess() ? $user->authorise('core.api', 'com_csmcpforj') : 'not checked by this Joomla version',
 					'groups'              => array_values($user->getAuthorisedGroups()),
 				],
@@ -1144,13 +1145,8 @@ final class OAuthServer
 			return false;
 		}
 
-		foreach (['csmcpforj.use', 'core.manage', 'core.admin'] as $action) {
-			if ($user->authorise($action, 'com_csmcpforj')) {
-				return true;
-			}
-		}
-
-		return false;
+		// The same gate as every MCP call (PermissionHelper::requireUse).
+		return PermissionHelper::mayUse($user);
 	}
 
 	private static function renderConsent(array $req, object $client, User $user): void

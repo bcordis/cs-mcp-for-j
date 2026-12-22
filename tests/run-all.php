@@ -41,6 +41,7 @@ $tests = [
 	'read-access-test.php',
 	'privilege-guard-test.php',
 	'low-hardening-test.php',
+	'permission-gate-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

@@ -41,6 +41,7 @@ final class ProtectedOptionsGuard
 	/** Protection keys by name. Every allow_* and oauth_* key counts too. */
 	public const PROTECTION_KEYS = [
 		'read_only_mode',
+		'mcp_own_permissions_only',
 		'tool_access_rules',
 		'media_allow_svg',
 		'reset_token_on_password_change',

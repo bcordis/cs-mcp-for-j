@@ -66,6 +66,19 @@
 			<option value="0">JNO</option>
 			<option value="1">JYES</option>
 		</field>
+		<!-- 2.19.1: when Yes, core.manage / core.admin on MCP for J no longer
+		     pass the MCP gates (Helper\PermissionHelper::gateActions). -->
+		<field
+			name="mcp_own_permissions_only"
+			type="radio"
+			layout="joomla.form.field.radio.switcher"
+			label="COM_CSMCPFORJ_CONFIG_OWN_PERMISSIONS_ONLY_LABEL"
+			description="COM_CSMCPFORJ_CONFIG_OWN_PERMISSIONS_ONLY_DESC"
+			default="0"
+		>
+			<option value="0">JNO</option>
+			<option value="1">JYES</option>
+		</field>
 		<!-- Tool list size per app (#75, 2.17.0): ChatGPT gives up on a very
 		     large tools/list. Read by MCP\ToolListMode on every request. -->
 		<field

@@ -12,6 +12,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\Helper;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\User\User;
 
@@ -21,16 +22,54 @@ final class PermissionHelper
 	public const ACTION_USE    = 'csmcpforj.use';
 	public const ACTION_WRITE  = 'csmcpforj.write';
 
+	/** Option: only Use / Write through MCP endpoint count (default No). */
+	public const OPTION_OWN_ONLY = 'mcp_own_permissions_only';
+
+	/**
+	 * Access Administration Interface (core.manage) and Configure ACL &
+	 * Options (core.admin) on MCP for J also pass the MCP gates, unless the
+	 * site owner sets "Only MCP for J's own permissions count" to Yes. Then
+	 * only Use / Write through MCP endpoint count, and a Denied always holds.
+	 * Super Users pass either way (Joomla's authorise() allows them all).
+	 *
+	 * @return list<string>
+	 */
+	public static function gateActions(string $own): array
+	{
+		return self::ownPermissionsOnly() ? [$own] : [$own, 'core.manage', 'core.admin'];
+	}
+
+	public static function ownPermissionsOnly(): bool
+	{
+		return (string) ComponentHelper::getParams(self::COMPONENT)->get(self::OPTION_OWN_ONLY, '0') === '1';
+	}
+
 	/** Read-only / list operations. */
 	public static function requireUse(User $user): void
 	{
-		self::requireAny($user, [self::ACTION_USE, 'core.manage', 'core.admin']);
+		self::requireAny($user, self::gateActions(self::ACTION_USE));
 	}
 
 	/** Mutating operations. */
 	public static function requireWrite(User $user): void
 	{
-		self::requireAny($user, [self::ACTION_WRITE, 'core.manage', 'core.admin']);
+		self::requireAny($user, self::gateActions(self::ACTION_WRITE));
+	}
+
+	/** The read gate as a yes/no, for the OAuth sign-in page. */
+	public static function mayUse(User $user): bool
+	{
+		if ($user->guest) {
+			return false;
+		}
+
+		foreach (self::gateActions(self::ACTION_USE) as $action) {
+			if ($user->authorise($action, self::COMPONENT)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

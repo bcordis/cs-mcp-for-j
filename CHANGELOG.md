@@ -28,6 +28,9 @@ Some AI requests that worked before are now refused, with a message saying why; 
 - **Support form:** recent log entries are attached only when you tick the box, with email and IP addresses masked.
 - **Admin messages** show text from other servers and error messages as plain text.
 
+### 🚀 Added
+- **Only MCP for J's own permissions count** (Options, default No). When Yes, only **Use MCP endpoint** and **Write through MCP endpoint** let an account use MCP. Access Administration Interface and Configure ACL & Options on MCP for J no longer do, so a Denied always holds and Administrators need Use and Write granted. Super Users are not affected. On No nothing changes.
+
 ### 🐛 Fixed
 - **`create_module`** answers with the title as it was saved.
 - **Rows for a repeatable field that Joomla's form can't read are kept** (as filtered text) instead of being saved as empty.
