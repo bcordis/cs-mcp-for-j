@@ -293,6 +293,15 @@ foreach (['forceMFAUserGroups' => [8], 'neverMFAUserGroups' => [2], 'mfaonsilent
 }
 check($pg::userOptionsRefusal(['new_usertype' => 2], ['useractivation' => 1, 'mfaredirectonlogin' => 1, 'new_usertype' => 2], $noAdmin) === null, 'com_users ordinary options pass');
 
+// Uninstall: sign-in, two-factor and action log plugins (or a package carrying one) stay.
+foreach ([['plugin', 'authentication', 'ldap'], ['plugin', 'Authentication', 'thirdparty'], ['plugin', 'multifactorauth', 'yubikey'], ['plugin', 'actionlog', 'joomla']] as [$t, $fo, $el]) {
+	check(is_string($pg::uninstallRefusal($t, $fo, $el)), "uninstall refused for $fo/$el");
+}
+check($pg::uninstallRefusal('plugin', 'content', 'foo') === null && $pg::uninstallRefusal('component', '', 'com_foo') === null, 'uninstall allowed for ordinary extensions');
+$s = src($tools . 'Extensions/UninstallTrait.php');
+check(str_contains($s, "PrivilegeGuard::uninstallRefusal((string) \$row['type'], (string) \$row['folder'], (string) \$row['element'])"), 'unRefusal uses uninstallRefusal');
+check(str_contains($s, "\$db->quoteName('package_id') . ' = ' . (int) \$row['extension_id']"), 'unRefusal checks a package\'s plugins');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

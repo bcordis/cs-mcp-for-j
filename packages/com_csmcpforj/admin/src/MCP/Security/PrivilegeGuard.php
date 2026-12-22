@@ -263,6 +263,23 @@ final class PrivilegeGuard
 	}
 
 	/**
+	 * Why removing this extension through MCP is refused, or null: the same
+	 * plugins disableRefusal() keeps on. Worded to follow "must not be removed: ".
+	 */
+	public static function uninstallRefusal(string $type, string $folder, string $element): ?string
+	{
+		if (self::name($type) !== 'plugin') {
+			return null;
+		}
+
+		$folder  = self::name($folder);
+		$element = self::name($element);
+		$why     = self::KEEP_ON_PLUGINS[$folder . '/' . $element] ?? self::KEEP_ON_FOLDERS[$folder] ?? null;
+
+		return $why === null ? null : $why . '; a Super User can remove it in Extensions → Manage, where the change is visible';
+	}
+
+	/**
 	 * Why changing this plugin's options is refused, or null: the sign-in,
 	 * two-factor and action log plugins (the same lists as disableRefusal)
 	 * keep their settings out of MCP's reach.

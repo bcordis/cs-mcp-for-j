@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Extensions;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\PrivilegeGuard;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\Database\ParameterType;
 
@@ -86,6 +87,30 @@ trait UninstallTrait
 
 		if (ExtensionHelper::checkIfCoreExtension((string) $row['type'], (string) $row['element'], (int) $row['client_id'], (string) $row['folder'])) {
 			return 'it is part of Joomla itself';
+		}
+
+		// Sign-in, two-factor and action log plugins are not switched off
+		// through MCP (PrivilegeGuard), so they are not removed either; nor is
+		// a package that carries one.
+		$keep = PrivilegeGuard::uninstallRefusal((string) $row['type'], (string) $row['folder'], (string) $row['element']);
+
+		if ($keep !== null) {
+			return $keep;
+		}
+
+		if ($row['type'] === 'package') {
+			$db       = $this->db;
+			$children = $db->setQuery($db->getQuery(true)->select($db->quoteName(['folder', 'element']))->from($db->quoteName('#__extensions'))
+				->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
+				->where($db->quoteName('package_id') . ' = ' . (int) $row['extension_id']))->loadAssocList() ?: [];
+
+			foreach ($children as $child) {
+				$keep = PrivilegeGuard::uninstallRefusal('plugin', (string) $child['folder'], (string) $child['element']);
+
+				if ($keep !== null) {
+					return 'the package includes plugin ' . $child['folder'] . '/' . $child['element'] . ', and ' . $keep;
+				}
+			}
 		}
 
 		if ($row['type'] === 'template') {
