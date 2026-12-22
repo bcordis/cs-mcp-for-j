@@ -89,6 +89,14 @@ final class RestrictedTools
 			return false;
 		}
 
+		// A switch that should switch itself off but has no start time yet
+		// is refused: enforce() would have started its clock, so it could not
+		// (database busy, read-only user...). Otherwise it would stay on for
+		// as long as that lasts.
+		if (\in_array($privilege, RestrictedTimer::unstamped($params), true)) {
+			return false;
+		}
+
 		// Also checked here, not only in enforce(): if saving the switch-off
 		// failed, or this request still holds an older copy, the time decides.
 		return !\in_array($privilege, RestrictedTimer::due($params, time()), true);
@@ -177,6 +185,19 @@ final class RestrictedTools
 			]);
 		}
 
+		foreach ($fresh as $privilege) {
+			$label   = self::PRIVILEGES[$privilege] ?? $privilege;
+			$expires = RestrictedTimer::expiresAt($stored, $privilege);
+
+			ActivityLog::warning('mcp', 'restricted.clock_started', 'Restricted tools: "' . $label . '" was on with no start time '
+				. '(switched on before MCP for J 2.19.0, or outside the Options screen); its clock starts now and it switches itself off at '
+				. gmdate('Y-m-d H:i', (int) $expires) . ' UTC.', [
+				'user_id' => 0,
+				'subject' => 'allow_' . $privilege,
+				'details' => ['privilege' => $privilege, 'on_at' => $now, 'expires_at' => $expires],
+			]);
+		}
+
 		return $due;
 	}
 
@@ -184,32 +205,97 @@ final class RestrictedTools
 	 * An Options save of com_csmcpforj's extension row (onExtensionBeforeSave):
 	 * keep or start each switch's clock and drop any posted timer key.
 	 *
-	 * @return array{turned_on: string[], kept_off: string[], params: array<string,mixed>}
+	 * $fromApi: the save came through Joomla's web services API; the switches
+	 * and timer settings then keep their stored values (RestrictedTimer::lockFromApi()).
+	 *
+	 * @return array{turned_on: string[], kept_off: string[], params: array<string,mixed>, stored: array<string,mixed>,
+	 *               changes: array<string, array{0: mixed, 1: mixed}>, api_attempted: string[], handled: bool}
 	 */
-	public static function protectTable(object $table, int $userId, ?int $now = null): array
+	public static function protectTable(object $table, int $userId, bool $fromApi = false, ?int $now = null): array
 	{
-		$none = ['turned_on' => [], 'kept_off' => [], 'params' => []];
+		$none = ['turned_on' => [], 'kept_off' => [], 'params' => [], 'stored' => [], 'changes' => [], 'api_attempted' => [], 'handled' => false];
 
-		if ((string) ($table->type ?? '') !== 'component' || (string) ($table->element ?? '') !== 'com_csmcpforj') {
+		if (!self::isOwnRow($table)) {
 			return $none;
 		}
 
-		$posted = $table->params ?? '';
-		$posted = \is_array($posted) ? $posted : (json_decode((string) $posted, true) ?: []);
+		$posted = self::tableParams($table);
+		$stored = self::storedParams();
 
-		$db     = Factory::getContainer()->get(DatabaseInterface::class);
-		$stored = json_decode((string) ($db->setQuery(
+		if ($stored === null) {
+			throw new \RuntimeException('MCP for J\'s stored settings could not be read.');
+		}
+
+		$attempted = [];
+
+		if ($fromApi) {
+			$locked    = RestrictedTimer::lockFromApi($posted, $stored);
+			$posted    = $locked['params'];
+			$attempted = $locked['attempted'];
+		}
+
+		$result        = RestrictedTimer::onSave($posted, $stored, $now ?? time(), $userId);
+		$table->params = json_encode((object) $result['params'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+		return $result + [
+			'stored'        => $stored,
+			'changes'       => RestrictedTimer::settingsChanges($result['params'], $stored),
+			'api_attempted' => $attempted,
+			'handled'       => true,
+		];
+	}
+
+	/**
+	 * The save handling failed: fail closed (RestrictedTimer::failClosed()),
+	 * so the save can't switch a tool on or restart a clock.
+	 */
+	public static function failClosedTable(object $table): void
+	{
+		if (!self::isOwnRow($table)) {
+			return;
+		}
+
+		try {
+			$stored = self::storedParams();
+		} catch (\Throwable $e) {
+			$stored = null;
+		}
+
+		$table->params = json_encode((object) RestrictedTimer::failClosed(self::tableParams($table), $stored), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+	}
+
+	private static function isOwnRow(object $table): bool
+	{
+		return (string) ($table->type ?? '') === 'component' && (string) ($table->element ?? '') === 'com_csmcpforj';
+	}
+
+	/** @return array<string,mixed> */
+	private static function tableParams(object $table): array
+	{
+		$params = $table->params ?? '';
+
+		return \is_array($params) ? $params : (json_decode((string) $params, true) ?: []);
+	}
+
+	/** @return array<string,mixed>|null Null when the row can't be read. */
+	private static function storedParams(): ?array
+	{
+		$db  = Factory::getContainer()->get(DatabaseInterface::class);
+		$raw = $db->setQuery(
 			$db->getQuery(true)
 				->select($db->quoteName('params'))
 				->from($db->quoteName('#__extensions'))
 				->where($db->quoteName('type') . ' = ' . $db->quote('component'))
 				->where($db->quoteName('element') . ' = ' . $db->quote('com_csmcpforj'))
-		)->loadResult() ?? ''), true) ?: [];
+		)->loadResult();
 
-		$result        = RestrictedTimer::onSave($posted, $stored, $now ?? time(), $userId);
-		$table->params = json_encode((object) $result['params'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+		if ($raw === null) {
+			return null;
+		}
 
-		return $result;
+		$params = json_decode((string) $raw, true);
+
+		return \is_array($params) ? $params : [];
 	}
 
 	/** The username for the Logs ("#42" when the account is gone). */

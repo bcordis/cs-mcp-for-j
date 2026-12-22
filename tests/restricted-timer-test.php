@@ -127,6 +127,39 @@ $check('save: other settings pass through', T::onSave(['tool_list_chatgpt' => 'l
 $r = T::onSave(['allow_install' => '1', 'allow_mass_mail' => '1', 'allow_uninstall' => '1'], $on + ['allow_mass_mail' => 0], $now + 60, 3);
 $check('save: several switches at once', $r['turned_on'] === ['uninstall', 'mass_mail'] && T::onAt($r['params'], 'install') === $now);
 
+// Same second: the page was opened by the request that switched it off, so it showed it off.
+$r = T::onSave(['allow_install' => '1', T::LOADED_KEY => $now], $stOff, $now + 30, 8);
+$check('save: page opened in the same second as the auto-off switches it on', $r['turned_on'] === ['install']);
+
+// --- settings changes (log + email) ------------------------------------------
+$check('changes: none', T::settingsChanges([T::MINUTES_KEY => 60], []) === []);
+$check('changes: minutes', T::settingsChanges([T::MINUTES_KEY => 0], [T::MINUTES_KEY => 60]) === [T::MINUTES_KEY => [60, 0]]);
+$check('changes: keep list', T::settingsChanges([T::KEEP_KEY => ['mass_mail', 'install']], []) === [T::KEEP_KEY => [[], ['install', 'mass_mail']]]);
+$check('changes: keep list ignores unknown values', T::keptList([T::KEEP_KEY => ['bogus', 'install']]) === ['install']);
+$check('changes: email off', T::settingsChanges([T::NOTIFY_KEY => '0'], []) === [T::NOTIFY_KEY => [1, 0]]);
+
+// --- web services API saves keep the switches and timer settings ---------------
+$stored = ['allow_install' => 0, T::MINUTES_KEY => 60, 'tool_list_chatgpt' => 'auto'];
+$l      = T::lockFromApi(['allow_install' => 1, T::MINUTES_KEY => 0, T::KEEP_KEY => ['install'], 'allow_uninstall' => 1, 'tool_list_chatgpt' => 'lean'], $stored);
+$check('api: switch stays as stored', (int) $l['params']['allow_install'] === 0);
+$check('api: a switch not stored is not added', !isset($l['params']['allow_uninstall']));
+$check('api: limit stays as stored', (int) $l['params'][T::MINUTES_KEY] === 60);
+$check('api: keep list not added', !isset($l['params'][T::KEEP_KEY]));
+$check('api: other settings still change', $l['params']['tool_list_chatgpt'] === 'lean');
+$check('api: attempts reported', in_array('allow_install', $l['attempted'], true) && in_array(T::MINUTES_KEY, $l['attempted'], true));
+$same = T::lockFromApi($on + [T::MINUTES_KEY => 60], $on + [T::MINUTES_KEY => 60]);
+$check('api: same values (set_mcp_for_j_options) report nothing', $same['attempted'] === []);
+
+// --- fail closed ------------------------------------------------------------
+$fc = T::failClosed(['allow_install' => 1, 'allow_uninstall' => 1, T::ON_AT_PREFIX . 'install' => $now + 99999, T::LOADED_KEY => 1, 'x' => 'y'], $on);
+$check('fail closed: switch on in both stays on', (int) $fc['allow_install'] === 1);
+$check('fail closed: stored clock kept, posted one ignored', T::onAt($fc, 'install') === $now && T::onBy($fc, 'install') === 42);
+$check('fail closed: switch the database has off stays off', (int) $fc['allow_uninstall'] === 0);
+$check('fail closed: page time not stored', !isset($fc[T::LOADED_KEY]));
+$check('fail closed: other settings pass', $fc['x'] === 'y');
+$fc = T::failClosed(['allow_install' => 1, 'allow_mass_mail' => '1'], null);
+$check('fail closed: nothing stored = every switch off', (int) $fc['allow_install'] === 0 && (int) $fc['allow_mass_mail'] === 0);
+
 // Managed keys don't clash with ProParamsGuard's, and every switch is covered.
 foreach (['restricted_on_at_install', 'restricted_on_by_install', 'restricted_auto_off_at_install', 'restricted_form_loaded'] as $key) {
 	$check("managed: $key", T::isManagedKey($key) && !ProParamsGuard::isManagedKey($key));
@@ -148,6 +181,7 @@ foreach ($xml->xpath('//fieldset[@name="restricted"]//field') as $field) {
 
 $check('config: limit field exists, default 60', isset($fields[T::MINUTES_KEY]) && (string) $fields[T::MINUTES_KEY]['default'] === '60');
 $check('config: limit filtered as integer', isset($fields[T::MINUTES_KEY]) && (string) $fields[T::MINUTES_KEY]['filter'] === 'integer');
+$check('config: limit required (an empty box would mean never)', isset($fields[T::MINUTES_KEY]) && (string) $fields[T::MINUTES_KEY]['required'] === 'true');
 $check('config: notify field defaults to yes', isset($fields[T::NOTIFY_KEY]) && (string) $fields[T::NOTIFY_KEY]['default'] === '1');
 $check('config: status field posts the page time', isset($fields[T::LOADED_KEY]) && (string) $fields[T::LOADED_KEY]['type'] === 'RestrictedStatus');
 

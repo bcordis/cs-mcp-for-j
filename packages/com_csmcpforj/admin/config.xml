@@ -230,6 +230,7 @@
 			step="1"
 			filter="integer"
 			validate="number"
+			required="true"
 		/>
 		<field
 			name="restricted_auto_off_keep"

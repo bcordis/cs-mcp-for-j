@@ -26,12 +26,17 @@ use Joomla\Database\DatabaseInterface;
  *
  *  - every request: RestrictedTools::enforce() (switch off what is due);
  *  - an Options save: keep or start each switch's clock, leave off a switch
- *    that went off by itself while the page was open, then (after the save)
- *    log who switched what on and email the Super Users.
+ *    that went off by itself while the page was open, keep the switches and
+ *    timer settings as stored when the save came through the web services
+ *    API; then (after the save) log who switched what on and email the
+ *    Super Users. The email also goes out when a save changes the timer
+ *    settings while a switch is on, and it goes by the email setting as it
+ *    was BEFORE the save, so one save can't switch a tool on and the email
+ *    off together.
  */
 final class RestrictedSwitchWatch
 {
-	/** Switches the save now under way switched on, for afterSave(). */
+	/** What the save under way changed, for afterSave(). */
 	private static array $pending = [];
 
 	public static function onRequest(): void
@@ -47,6 +52,10 @@ final class RestrictedSwitchWatch
 		}
 	}
 
+	/**
+	 * Throws when the save could not be handled; the caller then calls
+	 * failClosed().
+	 */
 	public static function beforeSave(object $table, ?CMSApplicationInterface $app): void
 	{
 		self::$pending = [];
@@ -55,39 +64,52 @@ final class RestrictedSwitchWatch
 			return;
 		}
 
-		$user   = $app?->getIdentity();
-		$userId = $user ? (int) $user->id : 0;
-		$result = RestrictedTools::protectTable($table, $userId);
+		$user    = $app?->getIdentity();
+		$userId  = $user ? (int) $user->id : 0;
+		$fromApi = $app !== null && method_exists($app, 'isClient') && $app->isClient('api');
+		$result  = RestrictedTools::protectTable($table, $userId, $fromApi);
 
-		if ($result['turned_on'] !== []) {
-			self::$pending = ['turned_on' => $result['turned_on'], 'params' => $result['params'], 'user_id' => $userId,
-				'username' => $user ? (string) $user->username : '', 'name' => $user ? (string) $user->name : ''];
-		}
-
-		if ($result['kept_off'] !== [] && $app !== null && method_exists($app, 'enqueueMessage')) {
-			self::loadLanguage($app);
-			$app->enqueueMessage(Text::sprintf('COM_CSMCPFORJ_RESTRICTED_KEPT_OFF', self::labels($result['kept_off'])), 'warning');
-		}
-	}
-
-	/** Last resort when beforeSave() failed: no posted timer key is stored. */
-	public static function stripTimerKeys(object $table): void
-	{
-		if ((string) ($table->type ?? '') !== 'component' || (string) ($table->element ?? '') !== 'com_csmcpforj'
-			|| !class_exists(RestrictedTimer::class)) {
+		if (!$result['handled']) {
 			return;
 		}
 
-		$params = $table->params ?? '';
-		$params = \is_array($params) ? $params : (json_decode((string) $params, true) ?: []);
+		$anyOn = false;
 
-		foreach (array_keys($params) as $key) {
-			if (RestrictedTimer::isManagedKey((string) $key)) {
-				unset($params[$key]);
-			}
+		foreach (RestrictedTimer::privileges() as $privilege) {
+			$anyOn = $anyOn || RestrictedTimer::isOn($result['params'], $privilege);
 		}
 
-		$table->params = json_encode((object) $params, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+		if ($result['turned_on'] !== [] || ($result['changes'] !== [] && $anyOn) || $result['api_attempted'] !== []) {
+			self::$pending = [
+				'turned_on'     => $result['turned_on'],
+				'changes'       => $result['changes'],
+				'api_attempted' => $result['api_attempted'],
+				'params'        => $result['params'],
+				'notify'        => RestrictedTimer::notifies($result['stored']) || RestrictedTimer::notifies($result['params']),
+				'user_id'       => $userId,
+				'username'      => $user ? (string) $user->username : '',
+				'name'          => $user ? (string) $user->name : '',
+			];
+		}
+
+		// Messages only; a failure here must not undo the handling above.
+		try {
+			if ($result['kept_off'] !== [] && $app !== null && method_exists($app, 'enqueueMessage')) {
+				self::loadLanguage($app);
+				$app->enqueueMessage(Text::sprintf('COM_CSMCPFORJ_RESTRICTED_KEPT_OFF', self::labels($result['kept_off'])), 'warning');
+			}
+		} catch (\Throwable $e) {
+		}
+	}
+
+	/** beforeSave() failed: the save can't switch a tool on or restart a clock. */
+	public static function failClosed(object $table): void
+	{
+		self::$pending = [];
+
+		if (class_exists(RestrictedTimer::class)) {
+			RestrictedTools::failClosedTable($table);
+		}
 	}
 
 	public static function afterSave(object $table, ?CMSApplicationInterface $app): void
@@ -101,29 +123,48 @@ final class RestrictedSwitchWatch
 
 		self::loadLanguage($app);
 		$params = $pending['params'];
+		$who    = $pending['username'] !== '' ? $pending['username'] : 'an unknown account';
+
+		if ($pending['api_attempted'] !== []) {
+			ActivityLog::warning('mcp', 'restricted.api_kept', 'Restricted tools: a save through the web services API by ' . $who
+				. ' tried to change ' . implode(', ', $pending['api_attempted']) . '; the stored values were kept. These settings are changed on the Options screen only.', [
+				'user_id' => $pending['user_id'],
+				'details' => ['keys' => $pending['api_attempted']],
+			]);
+		}
 
 		foreach ($pending['turned_on'] as $privilege) {
 			$expires = RestrictedTimer::expiresAt($params, $privilege);
 			$label   = RestrictedTools::PRIVILEGES[$privilege] ?? $privilege;
 
-			ActivityLog::warning('mcp', 'restricted.switched_on', 'Restricted tools: "' . $label . '" was switched on by '
-				. ($pending['username'] !== '' ? $pending['username'] : 'an unknown account')
+			ActivityLog::warning('mcp', 'restricted.switched_on', 'Restricted tools: "' . $label . '" was switched on by ' . $who
 				. ($expires !== null ? '; it switches itself off at ' . gmdate('Y-m-d H:i', $expires) . ' UTC.' : '; it stays on until someone switches it off.'), [
 				'user_id' => $pending['user_id'],
 				'subject' => 'allow_' . $privilege,
 				'details' => ['privilege' => $privilege, 'expires_at' => $expires, 'minutes' => RestrictedTimer::minutes($params)],
 			]);
 
-			if ($app !== null && method_exists($app, 'enqueueMessage')) {
-				$app->enqueueMessage($expires !== null
-					? Text::sprintf('COM_CSMCPFORJ_RESTRICTED_ON_UNTIL', self::label($privilege), gmdate('Y-m-d H:i', $expires) . ' UTC')
-					: Text::sprintf('COM_CSMCPFORJ_RESTRICTED_ON_STAYS', self::label($privilege)), 'warning');
+			try {
+				if ($app !== null && method_exists($app, 'enqueueMessage')) {
+					$app->enqueueMessage($expires !== null
+						? Text::sprintf('COM_CSMCPFORJ_RESTRICTED_ON_UNTIL', self::label($privilege), gmdate('Y-m-d H:i', $expires) . ' UTC')
+						: Text::sprintf('COM_CSMCPFORJ_RESTRICTED_ON_STAYS', self::label($privilege)), 'warning');
+				}
+			} catch (\Throwable $e) {
 			}
 		}
 
-		if ((int) ($params[RestrictedTimer::NOTIFY_KEY] ?? 1) === 1) {
+		if ($pending['changes'] !== []) {
+			ActivityLog::warning('mcp', 'restricted.settings_changed', 'Restricted tools: ' . $who . ' changed the timer settings ('
+				. implode('; ', self::changeLines($pending['changes'], false)) . ').', [
+				'user_id' => $pending['user_id'],
+				'details' => ['changes' => $pending['changes']],
+			]);
+		}
+
+		if ($pending['notify'] && ($pending['turned_on'] !== [] || $pending['changes'] !== [])) {
 			try {
-				self::emailSuperUsers($pending, $app);
+				self::emailSuperUsers($pending);
 			} catch (\Throwable $e) {
 				ActivityLog::warning('mcp', 'restricted.email_failed', 'Restricted tools: the email to the Super Users could not be sent: ' . $e->getMessage(), [
 					'user_id' => $pending['user_id'],
@@ -132,7 +173,7 @@ final class RestrictedSwitchWatch
 		}
 	}
 
-	private static function emailSuperUsers(array $pending, ?CMSApplicationInterface $app): void
+	private static function emailSuperUsers(array $pending): void
 	{
 		$recipients = self::superUserEmails();
 
@@ -142,32 +183,112 @@ final class RestrictedSwitchWatch
 
 		$config   = Factory::getApplication()->getConfig();
 		$siteName = (string) $config->get('sitename');
-		$siteUrl  = \defined('JPATH_ROOT') ? rtrim(\Joomla\CMS\Uri\Uri::root(), '/') : '';
+		$siteUrl  = rtrim(\Joomla\CMS\Uri\Uri::root(), '/');
 		$who      = trim($pending['name'] . ($pending['username'] !== '' ? ' (' . $pending['username'] . ')' : ''));
 		$who      = $who !== '' ? $who : Text::_('COM_CSMCPFORJ_RESTRICTED_EMAIL_UNKNOWN_USER');
+		$params   = $pending['params'];
 		$lines    = [];
 		$labels   = [];
+		$onNow    = [];
 
-		foreach ($pending['turned_on'] as $privilege) {
-			$expires  = RestrictedTimer::expiresAt($pending['params'], $privilege);
-			$labels[] = self::label($privilege);
-			$lines[]  = '- ' . self::label($privilege) . ': ' . ($expires !== null
+		foreach (RestrictedTimer::privileges() as $privilege) {
+			if (!RestrictedTimer::isOn($params, $privilege)) {
+				continue;
+			}
+
+			$expires = RestrictedTimer::expiresAt($params, $privilege);
+			$line    = '- ' . self::label($privilege) . ': ' . ($expires !== null
 				? Text::sprintf('COM_CSMCPFORJ_RESTRICTED_EMAIL_OFF_AT', gmdate('Y-m-d H:i', $expires) . ' UTC')
 				: Text::_('COM_CSMCPFORJ_RESTRICTED_EMAIL_STAYS_ON'));
+
+			if (\in_array($privilege, $pending['turned_on'], true)) {
+				$labels[] = self::label($privilege);
+				$lines[]  = $line;
+			} else {
+				$onNow[] = $line;
+			}
 		}
 
-		$subject = Text::sprintf('COM_CSMCPFORJ_RESTRICTED_EMAIL_SUBJECT', $siteName, implode(', ', $labels));
-		$body    = Text::sprintf('COM_CSMCPFORJ_RESTRICTED_EMAIL_BODY', $who, $siteName, $siteUrl, gmdate('Y-m-d H:i') . ' UTC', implode("\n", $lines));
+		foreach (self::changeLines($pending['changes'], true) as $change) {
+			$lines[] = '- ' . $change;
+		}
+
+		$lines = array_merge($lines, $onNow);
+		$when  = gmdate('Y-m-d H:i') . ' UTC';
+
+		if ($pending['turned_on'] !== []) {
+			$subject = Text::sprintf('COM_CSMCPFORJ_RESTRICTED_EMAIL_SUBJECT', $siteName, implode(', ', $labels));
+			$body    = Text::sprintf('COM_CSMCPFORJ_RESTRICTED_EMAIL_BODY', $who, $siteName, $siteUrl, $when, implode("\n", $lines));
+		} else {
+			$subject = Text::sprintf('COM_CSMCPFORJ_RESTRICTED_EMAIL_SETTINGS_SUBJECT', $siteName);
+			$body    = Text::sprintf('COM_CSMCPFORJ_RESTRICTED_EMAIL_SETTINGS_BODY', $who, $siteName, $siteUrl, $when, implode("\n", $lines));
+		}
+
+		$failed = [];
 
 		foreach ($recipients as $email) {
-			$mailer = Factory::getContainer()->get(MailerFactoryInterface::class)->createMailer();
-			$mailer->setSender([(string) $config->get('mailfrom'), (string) $config->get('fromname')]);
-			$mailer->addRecipient($email);
-			$mailer->setSubject($subject);
-			$mailer->setBody($body);
-			$mailer->isHtml(false);
-			$mailer->Send();
+			try {
+				$mailer = Factory::getContainer()->get(MailerFactoryInterface::class)->createMailer();
+				$mailer->setSender([(string) $config->get('mailfrom'), (string) $config->get('fromname')]);
+				$mailer->addRecipient($email);
+				$mailer->setSubject($subject);
+				$mailer->setBody($body);
+				$mailer->isHtml(false);
+
+				if ($mailer->Send() !== true) {
+					$failed[] = $email;
+				}
+			} catch (\Throwable $e) {
+				$failed[] = $email;
+			}
 		}
+
+		if ($failed !== []) {
+			ActivityLog::warning('mcp', 'restricted.email_failed', 'Restricted tools: the email could not be sent to ' . \count($failed)
+				. ' of ' . \count($recipients) . ' Super Users (check System → Global Configuration → Server → Mail).', [
+				'user_id' => $pending['user_id'],
+			]);
+		}
+	}
+
+	/**
+	 * "Label: before → after" for each changed timer setting.
+	 *
+	 * @param  array<string, array{0: mixed, 1: mixed}> $changes
+	 * @return string[]
+	 */
+	private static function changeLines(array $changes, bool $translated): array
+	{
+		$names = [
+			RestrictedTimer::MINUTES_KEY => ['COM_CSMCPFORJ_CONFIG_RESTRICTED_AUTO_OFF_LABEL', 'Switch off automatically after (minutes)'],
+			RestrictedTimer::KEEP_KEY    => ['COM_CSMCPFORJ_CONFIG_RESTRICTED_KEEP_LABEL', 'Switches that stay on'],
+			RestrictedTimer::NOTIFY_KEY  => ['COM_CSMCPFORJ_CONFIG_RESTRICTED_NOTIFY_LABEL', 'Email Super Users when a switch goes on'],
+		];
+		$lines = [];
+
+		foreach ($changes as $key => [$before, $after]) {
+			if (!isset($names[$key])) {
+				continue;
+			}
+
+			$show = static function (mixed $value) use ($key, $translated): string {
+				if ($key === RestrictedTimer::KEEP_KEY) {
+					$list = array_map(static fn (string $p): string => $translated ? self::label($p) : $p, (array) $value);
+
+					return $list === [] ? '-' : implode(', ', $list);
+				}
+
+				if ($key === RestrictedTimer::NOTIFY_KEY) {
+					return $translated ? Text::_((int) $value === 1 ? 'JYES' : 'JNO') : ((int) $value === 1 ? 'yes' : 'no');
+				}
+
+				return (string) $value;
+			};
+
+			$lines[] = ($translated ? Text::_($names[$key][0]) : $names[$key][1]) . ': ' . $show($before) . ' → ' . $show($after);
+		}
+
+		return $lines;
 	}
 
 	/** @return string[] Super Users who get system emails (Receive System Emails = Yes), not blocked. */

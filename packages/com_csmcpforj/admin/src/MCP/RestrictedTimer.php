@@ -272,7 +272,7 @@ final class RestrictedTimer
 				// On with no time stored (on before the update): starts now.
 				$posted[self::ON_AT_PREFIX . $privilege] = $now;
 				$posted[self::ON_BY_PREFIX . $privilege] = 0;
-			} elseif ($postedOn && $loaded > 0 && $offAt >= $loaded) {
+			} elseif ($postedOn && $loaded > 0 && $offAt > $loaded) {
 				// The page showed it on, it went off by itself since: leave it off.
 				$posted['allow_' . $privilege]               = 0;
 				$posted[self::OFF_AT_PREFIX . $privilege] = $offAt;
@@ -288,5 +288,141 @@ final class RestrictedTimer
 		}
 
 		return ['params' => $posted, 'turned_on' => $turnedOn, 'kept_off' => $keptOff];
+	}
+
+	/**
+	 * The timer settings this save changes (for the log and the email): key
+	 * => [before, after], as minutes (int), the kept switches (sorted list)
+	 * and the email switch (0/1).
+	 *
+	 * @param  array<string,mixed> $posted
+	 * @param  array<string,mixed> $stored
+	 * @return array<string, array{0: mixed, 1: mixed}>
+	 */
+	public static function settingsChanges(array $posted, array $stored): array
+	{
+		$changes = [];
+		$before  = self::minutes($stored);
+		$after   = self::minutes($posted);
+
+		if ($before !== $after) {
+			$changes[self::MINUTES_KEY] = [$before, $after];
+		}
+
+		$before = self::keptList($stored);
+		$after  = self::keptList($posted);
+
+		if ($before !== $after) {
+			$changes[self::KEEP_KEY] = [$before, $after];
+		}
+
+		$before = self::notifies($stored);
+		$after  = self::notifies($posted);
+
+		if ($before !== $after) {
+			$changes[self::NOTIFY_KEY] = [(int) $before, (int) $after];
+		}
+
+		return $changes;
+	}
+
+	/**
+	 * The switches ticked under "Switches that stay on", sorted.
+	 *
+	 * @param  array<string,mixed> $params
+	 * @return string[]
+	 */
+	public static function keptList(array $params): array
+	{
+		$keep = $params[self::KEEP_KEY] ?? [];
+
+		if (\is_string($keep)) {
+			$keep = preg_split('/[\s,]+/', $keep, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+		}
+
+		$keep = array_values(array_intersect(self::privileges(), array_map('strval', (array) $keep)));
+		sort($keep);
+
+		return $keep;
+	}
+
+	/** @param array<string,mixed> $params */
+	public static function notifies(array $params): bool
+	{
+		return (int) ($params[self::NOTIFY_KEY] ?? 1) === 1;
+	}
+
+	/**
+	 * A save that came in through Joomla's web services API (com_config's
+	 * PATCH /v1/config/com_csmcpforj, with a Joomla API token): the switches
+	 * and the timer settings keep their stored values. They are changed by a
+	 * person on the Options screen only; an AI app holding a token must not
+	 * switch a tool on or make one stay on. set_mcp_for_j_options (also an
+	 * API request) posts the stored values, so nothing changes for it.
+	 *
+	 * @param  array<string,mixed> $posted
+	 * @param  array<string,mixed> $stored
+	 * @return array{params: array<string,mixed>, attempted: string[]}
+	 */
+	public static function lockFromApi(array $posted, array $stored): array
+	{
+		$attempted = [];
+		$keys      = [self::MINUTES_KEY, self::KEEP_KEY, self::NOTIFY_KEY];
+
+		foreach (self::privileges() as $privilege) {
+			$keys[] = 'allow_' . $privilege;
+		}
+
+		foreach ($keys as $key) {
+			$was = $stored[$key] ?? null;
+			$now = $posted[$key] ?? null;
+
+			if (json_encode($was) !== json_encode($now) && !($was === null && $now === null)) {
+				$attempted[] = $key;
+			}
+
+			if (\array_key_exists($key, $stored)) {
+				$posted[$key] = $stored[$key];
+			} else {
+				unset($posted[$key]);
+			}
+		}
+
+		return ['params' => $posted, 'attempted' => $attempted];
+	}
+
+	/**
+	 * When the normal save handling failed: fail closed. Every timer key is
+	 * taken from what is stored (none from the post), and a switch the post
+	 * has on but the database has off stays off. With nothing stored to go
+	 * by ($stored === null), every switch is saved off.
+	 *
+	 * @param  array<string,mixed>      $posted
+	 * @param  array<string,mixed>|null $stored
+	 * @return array<string,mixed>
+	 */
+	public static function failClosed(array $posted, ?array $stored): array
+	{
+		foreach (array_keys($posted) as $key) {
+			if (self::isManagedKey((string) $key)) {
+				unset($posted[$key]);
+			}
+		}
+
+		foreach (self::privileges() as $privilege) {
+			if ($stored === null || !self::isOn($stored, $privilege)) {
+				if (self::isOn($posted, $privilege)) {
+					$posted['allow_' . $privilege] = 0;
+				}
+			}
+		}
+
+		foreach ((array) $stored as $key => $value) {
+			if (self::isManagedKey((string) $key) && $key !== self::LOADED_KEY) {
+				$posted[$key] = $value;
+			}
+		}
+
+		return $posted;
 	}
 }

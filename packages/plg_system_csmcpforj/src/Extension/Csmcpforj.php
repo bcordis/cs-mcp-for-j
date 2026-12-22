@@ -879,9 +879,12 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 		try {
 			RestrictedSwitchWatch::beforeSave($table, $this->getApplication());
 		} catch (\Throwable $e) {
-			// Never store a posted timer key: drop them all. The next
-			// request's enforce() then starts the clock of any switch that is on.
-			RestrictedSwitchWatch::stripTimerKeys($table);
+			// Fail closed: timer keys as stored, and no switch goes on in
+			// this save. The rest of the save goes ahead.
+			try {
+				RestrictedSwitchWatch::failClosed($table);
+			} catch (\Throwable $e2) {
+			}
 		}
 
 		try {
