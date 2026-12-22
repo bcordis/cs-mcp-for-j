@@ -98,6 +98,9 @@ final class OAuthServer
 	/** @var array<string, string> why a token failed validation, by token hash */
 	private static array $rejections = [];
 
+	/** @var array<string, int> the user a refused token belonged to, by token hash (for the log) */
+	private static array $rejectionUsers = [];
+
 	/** Activity-log context for the current OAuth request (app, user). */
 	private static array $logCtx = [];
 
@@ -1509,16 +1512,20 @@ final class OAuthServer
 			return;
 		}
 
-		if ((int) $row->revoked === 1) {
-			// Reuse of a rotated-out refresh token: assume theft, end the family.
-			self::revokeWhere(['family' => (string) $row->family]);
-			self::tokenError('invalid_grant', 'Refresh token was already used. Sign in again.');
+		// Already renewed once. The app sending the same renewal again within a
+		// few seconds (two at once, or a retry after a lost answer) is answered
+		// again (RefreshRetry); any other reuse means the token leaked: end the
+		// whole connection, as before.
+		$retry = (int) $row->revoked === 1;
+
+		if ($retry && !self::refreshRetryAllowed($row)) {
+			self::refuseRefreshReuse($row);
 
 			return;
 		}
 
 		if (strtotime((string) $row->expires . ' UTC') < time()) {
-			self::tokenError('invalid_grant', 'Refresh token expired. Sign in again.');
+			self::tokenError('invalid_grant', 'Refresh token expired. Sign in again.', 400, 'the refresh token expired at ' . $row->expires . ' UTC (Options: refresh token lifetime); the app must sign in again');
 
 			return;
 		}
@@ -1534,27 +1541,168 @@ final class OAuthServer
 			return;
 		}
 
-		// Rotate: the old refresh token (and its access token) end now.
-		$db->setQuery(
-			$db->getQuery(true)
-				->update($db->quoteName(self::T_TOKENS))
-				->set($db->quoteName('revoked') . ' = 1')
-				->where($db->quoteName('id') . ' = ' . (int) $row->id)
-				->where($db->quoteName('revoked') . ' = 0')
-		)->execute();
+		// The new pair is written before the old token is ended, so a renewal
+		// running at the same moment finds it when it loses the race below.
+		$tokens  = self::issueTokens((string) $client->client_id, $user, (string) $row->family);
+		$ownHash = hash('sha256', (string) $tokens['refresh_token']);
 
-		if ($db->getAffectedRows() !== 1) {
-			self::revokeWhere(['family' => (string) $row->family]);
-			self::tokenError('invalid_grant', 'Refresh token was already used. Sign in again.');
+		if (!$retry) {
+			// Rotate: the old refresh token ends now. last_used records when,
+			// for the retry window.
+			$db->setQuery(
+				$db->getQuery(true)
+					->update($db->quoteName(self::T_TOKENS))
+					->set($db->quoteName('revoked') . ' = 1')
+					->set($db->quoteName('last_used') . ' = ' . $db->quote(self::sqlDate()))
+					->where($db->quoteName('id') . ' = ' . (int) $row->id)
+					->where($db->quoteName('revoked') . ' = 0')
+			)->execute();
+
+			if ($db->getAffectedRows() !== 1) {
+				// Another request ended it first: a parallel renewal, or the
+				// connection was ended (Dashboard, password change, reuse).
+				$row   = self::loadToken((int) $row->id) ?? $row;
+				$retry = true;
+			} else {
+				self::retireOtherBranches((string) $row->family, $ownHash);
+			}
+		}
+
+		// Checked again now that this request's pair exists, and leaving that
+		// pair out: answers to parallel requests count against the cap, and a
+		// connection ended a moment ago (Dashboard, password change) stays
+		// ended. Refused = the whole family ends, this pair included.
+		if ($retry && !self::refreshRetryAllowed($row, $ownHash)) {
+			self::refuseRefreshReuse($row);
 
 			return;
 		}
 
-		$tokens = self::issueTokens((string) $client->client_id, $user, (string) $row->family);
-		self::log('success', 'oauth.token', 'Renewed tokens for "' . $client->client_name . '" (' . $user->username . ').', [
-			'details' => ['grant_type' => 'refresh_token'],
-		]);
+		if ($retry) {
+			$age = self::secondsSince((string) ($row->last_used ?? ''));
+			self::log('warning', 'oauth.token', 'Renewed tokens for "' . $client->client_name . '" (' . $user->username . ') again: the app sent the same renewal twice'
+				. ($age !== null ? ', ' . $age . ' s apart' : '') . ' (two renewals at once, or a retry after a lost answer). Answered instead of ending the connection.', [
+				'details' => ['grant_type' => 'refresh_token', 'refresh_retry' => true, 'seconds_after_renewal' => $age, 'grace_s' => RefreshRetry::GRACE_SECONDS],
+			]);
+		} else {
+			self::log('success', 'oauth.token', 'Renewed tokens for "' . $client->client_name . '" (' . $user->username . ').', [
+				'details' => ['grant_type' => 'refresh_token'],
+			]);
+		}
+
 		self::sendJson($tokens, 200, true);
+	}
+
+	/**
+	 * May this already-renewed refresh token be answered again (RefreshRetry)?
+	 * $exceptHash leaves out the pair this request just wrote, so a connection
+	 * ended a moment ago isn't kept alive by it.
+	 */
+	private static function refreshRetryAllowed(object $row, string $exceptHash = ''): bool
+	{
+		$rotatedAt = empty($row->last_used) ? false : strtotime((string) $row->last_used . ' UTC');
+
+		if ($rotatedAt === false) {
+			return false;
+		}
+
+		$db     = self::db();
+		$family = (string) $row->family;
+		$since  = gmdate('Y-m-d H:i:s', $rotatedAt - 5);
+		$count  = static function (bool $liveOnly) use ($db, $family, $since, $row, $exceptHash): int {
+			$q = $db->getQuery(true)
+				->select('COUNT(*)')
+				->from($db->quoteName(self::T_TOKENS))
+				->where($db->quoteName('family') . ' = :f')
+				->where($db->quoteName('token_type') . ' = ' . $db->quote('refresh'))
+				->where($db->quoteName('created') . ' >= :since')
+				->where($db->quoteName('id') . ' <> ' . (int) $row->id)
+				->bind(':f', $family)
+				->bind(':since', $since);
+
+			if ($exceptHash !== '') {
+				$q->where($db->quoteName('token_hash') . ' <> ' . $db->quote($exceptHash));
+			}
+
+			if ($liveOnly) {
+				$q->where($db->quoteName('revoked') . ' = 0')
+					->where($db->quoteName('expires') . ' > ' . $db->quote(self::sqlDate()));
+			}
+
+			return (int) $db->setQuery($q)->loadResult();
+		};
+
+		return RefreshRetry::allowed($rotatedAt, time(), $count(true), $count(false));
+	}
+
+	/**
+	 * A retry leaves the family with two live refresh tokens (the first answer
+	 * and the repeat), and the app keeps only one. Once it renews normally with
+	 * one of them, the others are ended as if renewed now: one presented
+	 * within the window is still answered (a parallel worker of the same app),
+	 * one presented later ends the connection like any reuse. Only tokens
+	 * older than the window are touched, so an answer just being written by a
+	 * parallel renewal is left alone. A branch older than twice the window
+	 * can't be a parallel worker's: it gets no window at all (last_used NULL),
+	 * so any later use of it ends the connection.
+	 */
+	private static function retireOtherBranches(string $family, string $ownHash): void
+	{
+		$db     = self::db();
+		$recent = $db->quote(self::sqlDate(-2 * RefreshRetry::GRACE_SECONDS));
+		$db->setQuery(
+			$db->getQuery(true)
+				->update($db->quoteName(self::T_TOKENS))
+				->set($db->quoteName('revoked') . ' = 1')
+				->set($db->quoteName('last_used') . ' = CASE WHEN ' . $db->quoteName('created') . ' >= ' . $recent . ' THEN ' . $db->quote(self::sqlDate()) . ' ELSE NULL END')
+				->where($db->quoteName('family') . ' = :f')
+				->where($db->quoteName('token_type') . ' = ' . $db->quote('refresh'))
+				->where($db->quoteName('revoked') . ' = 0')
+				->where($db->quoteName('token_hash') . ' <> :own')
+				->where($db->quoteName('created') . ' < ' . $db->quote(self::sqlDate(-RefreshRetry::GRACE_SECONDS)))
+				->bind(':f', $family)
+				->bind(':own', $ownHash)
+		)->execute();
+
+		$ended = (int) $db->getAffectedRows();
+
+		if ($ended > 0) {
+			self::log('info', 'oauth.token', 'Ended ' . $ended . ' spare refresh token(s) of this connection left by an earlier repeated renewal; the app renewed with another one.', [
+				'details' => ['grant_type' => 'refresh_token', 'retired_branches' => $ended],
+			]);
+		}
+	}
+
+	/** A renewed refresh token came back outside the retry window: assume theft, end the family. */
+	private static function refuseRefreshReuse(object $row): void
+	{
+		$age = self::secondsSince((string) ($row->last_used ?? ''));
+		self::revokeWhere(['family' => (string) $row->family]);
+		self::tokenError('invalid_grant', 'Refresh token was already used. Sign in again.', 400, 'Refresh token was already used'
+			. ($age !== null
+				? ' (renewed ' . $age . ' s earlier, more than the ' . RefreshRetry::GRACE_SECONDS . ' s retry window, or answered ' . RefreshRetry::MAX_ANSWERS . ' times already, or the connection was ended)'
+				: ' (the connection had been ended: disconnected, password changed, or renewed before 2.19.0)')
+			. '; the connection was ended and the app must sign in again');
+	}
+
+	private static function loadToken(int $id): ?object
+	{
+		$db = self::db();
+
+		return $db->setQuery(
+			$db->getQuery(true)
+				->select('*')
+				->from($db->quoteName(self::T_TOKENS))
+				->where($db->quoteName('id') . ' = ' . $id)
+		)->loadObject() ?: null;
+	}
+
+	/** Whole seconds since a UTC datetime column value; null when empty. */
+	private static function secondsSince(string $utc): ?int
+	{
+		$t = $utc === '' ? false : strtotime($utc . ' UTC');
+
+		return $t === false ? null : max(0, time() - $t);
 	}
 
 	private static function issueTokens(string $clientId, User $user, string $family): array
@@ -1683,6 +1831,12 @@ final class OAuthServer
 		return self::$rejections[hash('sha256', $token)] ?? 'unknown reason';
 	}
 
+	/** The user a rejected token was issued to; 0 when unknown. */
+	public static function rejectionUserId(string $token): int
+	{
+		return self::$rejectionUsers[hash('sha256', $token)] ?? 0;
+	}
+
 	private static function doValidate(string $token): ?array
 	{
 		$hash   = hash('sha256', $token);
@@ -1715,6 +1869,8 @@ final class OAuthServer
 		if (!$row) {
 			return $reject('Unknown access token (never issued here, or deleted after expiry).');
 		}
+
+		self::$rejectionUsers[$hash] = (int) $row->user_id;
 
 		if ((int) $row->revoked === 1) {
 			return $reject('The access token was revoked (renewed, signed out, or disconnected on the Dashboard).');

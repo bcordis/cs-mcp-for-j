@@ -142,7 +142,46 @@ final class FirewallHelper
 			$oauthOk ?? 'COM_CSMCPFORJ_CHECK_OK_OAUTH'
 		);
 
+		$checks[] = self::authHeaderProbe($root);
+
 		return $checks;
+	}
+
+	/**
+	 * Does the Authorization header reach PHP at the MCP endpoint (2.19.0)?
+	 * Sends a made-up Bearer value (AuthHeaderCheck), never a real token.
+	 *
+	 * @return array{label: string, ok: bool, detail: string, verdict: string}
+	 */
+	public static function authHeaderProbe(?string $root = null): array
+	{
+		$root  = $root ?? rtrim(Uri::root(), '/');
+		$label = Text::_('COM_CSMCPFORJ_CHECK_AUTH_HEADER');
+		$nonce = AuthHeaderCheck::nonce();
+		$url   = $root . '/api/index.php/v1/mcp?' . AuthHeaderCheck::QUERY_KEY . '=' . AuthHeaderCheck::QUERY_VALUE . '&nonce=' . $nonce;
+
+		try {
+			$http     = HttpFactory::getHttp(['follow_location' => false]);
+			$response = $http->post($url, '{}', [
+				'Authorization' => AuthHeaderCheck::headerValue($nonce),
+				'Content-Type'  => 'application/json',
+				'Accept'        => 'application/json, text/event-stream',
+				'User-Agent'    => 'MCP for J connection check',
+			], 10);
+		} catch (\Throwable $e) {
+			return ['label' => $label, 'ok' => false, 'verdict' => 'unreachable', 'detail' => Text::sprintf('COM_CSMCPFORJ_CHECK_UNREACHABLE', mb_substr($e->getMessage(), 0, 200))];
+		}
+
+		$verdict = AuthHeaderCheck::verdict($response->getStatusCode(), (string) $response->getBody());
+
+		return [
+			'label'   => $label,
+			'ok'      => $verdict === 'ok',
+			'verdict' => $verdict,
+			'detail'  => $verdict === 'unexpected'
+				? Text::sprintf('COM_CSMCPFORJ_CHECK_AUTH_HEADER_UNEXPECTED', $response->getStatusCode())
+				: Text::_('COM_CSMCPFORJ_CHECK_AUTH_HEADER_' . strtoupper($verdict)),
+		];
 	}
 
 	/**

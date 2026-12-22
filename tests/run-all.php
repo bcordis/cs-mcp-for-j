@@ -19,6 +19,7 @@ $tests = [
 	'schemaorg-guard.php',
 	'own-options-test.php',
 	'fetch-guard.php',
+	'oauth-diagnostics-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);
