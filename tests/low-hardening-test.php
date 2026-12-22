@@ -311,6 +311,11 @@ $s = src($tools . 'Extensions/UninstallTrait.php');
 check(str_contains($s, "PrivilegeGuard::uninstallRefusal((string) \$row['type'], (string) \$row['folder'], (string) \$row['element'])"), 'unRefusal uses uninstallRefusal');
 check(str_contains($s, "\$db->quoteName('package_id') . ' = ' . (int) \$row['extension_id']"), 'unRefusal checks a package\'s plugins');
 
+// update_template_style: changing the default style needs Edit State, as Joomla's form.
+$s = src($tools . 'Templates/UpdateTemplateStyleTool.php');
+$h = substr($s, (int) strpos($s, "if (array_key_exists('home', \$arguments)) {"), 400);
+check(before($h, "requireCoreAction(\$actor, 'core.edit.state', 'com_templates'", 'validateHome('), 'update_template_style: home needs Edit State');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
