@@ -211,7 +211,7 @@ final class RestrictedTools
 	 * @return array{turned_on: string[], kept_off: string[], params: array<string,mixed>, stored: array<string,mixed>,
 	 *               changes: array<string, array{0: mixed, 1: mixed}>, api_attempted: string[], handled: bool}
 	 */
-	public static function protectTable(object $table, int $userId, bool $fromApi = false, ?int $now = null): array
+	public static function protectTable(object $table, int $userId, bool $fromApi = false, ?int $now = null, bool $superUser = true): array
 	{
 		$none = ['turned_on' => [], 'kept_off' => [], 'params' => [], 'stored' => [], 'changes' => [], 'api_attempted' => [], 'handled' => false];
 
@@ -230,6 +230,10 @@ final class RestrictedTools
 
 		if ($fromApi) {
 			$locked    = RestrictedTimer::lockFromApi($posted, $stored);
+			$posted    = $locked['params'];
+			$attempted = $locked['attempted'];
+		} elseif (!$superUser) {
+			$locked    = RestrictedTimer::lockTimerSettings($posted, $stored);
 			$posted    = $locked['params'];
 			$attempted = $locked['attempted'];
 		}
@@ -261,7 +265,11 @@ final class RestrictedTools
 			$stored = null;
 		}
 
-		$table->params = json_encode((object) RestrictedTimer::failClosed(self::tableParams($table), $stored), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+		$encoded = json_encode((object) RestrictedTimer::failClosed(self::tableParams($table), $stored), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+
+		if (\is_string($encoded) && $encoded !== '') {
+			$table->params = $encoded;
+		}
 	}
 
 	private static function isOwnRow(object $table): bool

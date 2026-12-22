@@ -150,6 +150,17 @@ $check('api: attempts reported', in_array('allow_install', $l['attempted'], true
 $same = T::lockFromApi($on + [T::MINUTES_KEY => 60], $on + [T::MINUTES_KEY => 60]);
 $check('api: same values (set_mcp_for_j_options) report nothing', $same['attempted'] === []);
 
+$fresh = T::lockFromApi([T::MINUTES_KEY => '60', T::NOTIFY_KEY => '1', T::KEEP_KEY => [], 'allow_install' => '0'], []);
+$check('api: form defaults for keys not stored yet are not reported', $fresh['attempted'] === [], implode(',', $fresh['attempted']));
+
+// --- not a Super User: timer settings keep their stored values ---------------
+$t = T::lockTimerSettings([T::MINUTES_KEY => 0, T::NOTIFY_KEY => '0', T::KEEP_KEY => ['install'], 'allow_install' => '1'], [T::MINUTES_KEY => 60]);
+$check('non-super: limit kept', (int) $t['params'][T::MINUTES_KEY] === 60);
+$check('non-super: email switch not added (stays default yes)', !isset($t['params'][T::NOTIFY_KEY]) && T::notifies($t['params']));
+$check('non-super: keep list not added', !isset($t['params'][T::KEEP_KEY]));
+$check('non-super: switches still work', (int) $t['params']['allow_install'] === 1);
+$check('non-super: attempts reported', count($t['attempted']) === 3, implode(',', $t['attempted']));
+
 // --- fail closed ------------------------------------------------------------
 $fc = T::failClosed(['allow_install' => 1, 'allow_uninstall' => 1, T::ON_AT_PREFIX . 'install' => $now + 99999, T::LOADED_KEY => 1, 'x' => 'y'], $on);
 $check('fail closed: switch on in both stays on', (int) $fc['allow_install'] === 1);

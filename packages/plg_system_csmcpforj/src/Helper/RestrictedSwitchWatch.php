@@ -67,7 +67,10 @@ final class RestrictedSwitchWatch
 		$user    = $app?->getIdentity();
 		$userId  = $user ? (int) $user->id : 0;
 		$fromApi = $app !== null && method_exists($app, 'isClient') && $app->isClient('api');
-		$result  = RestrictedTools::protectTable($table, $userId, $fromApi);
+		// Only a Super User may change the timer settings (limit, switches
+		// that stay on, email); anyone else with core.options keeps them as stored.
+		$super   = $user !== null && (bool) $user->authorise('core.admin');
+		$result  = RestrictedTools::protectTable($table, $userId, $fromApi, null, $super);
 
 		if (!$result['handled']) {
 			return;
@@ -79,7 +82,11 @@ final class RestrictedSwitchWatch
 			$anyOn = $anyOn || RestrictedTimer::isOn($result['params'], $privilege);
 		}
 
-		if ($result['turned_on'] !== [] || ($result['changes'] !== [] && $anyOn) || $result['api_attempted'] !== []) {
+		// The email switch going off is always reported (by the old setting),
+		// switch on or not; the other timer settings only while a switch is on.
+		$notifyOff = isset($result['changes'][RestrictedTimer::NOTIFY_KEY]);
+
+		if ($result['turned_on'] !== [] || ($result['changes'] !== [] && ($anyOn || $notifyOff)) || $result['api_attempted'] !== []) {
 			self::$pending = [
 				'turned_on'     => $result['turned_on'],
 				'changes'       => $result['changes'],
@@ -126,8 +133,8 @@ final class RestrictedSwitchWatch
 		$who    = $pending['username'] !== '' ? $pending['username'] : 'an unknown account';
 
 		if ($pending['api_attempted'] !== []) {
-			ActivityLog::warning('mcp', 'restricted.api_kept', 'Restricted tools: a save through the web services API by ' . $who
-				. ' tried to change ' . implode(', ', $pending['api_attempted']) . '; the stored values were kept. These settings are changed on the Options screen only.', [
+			ActivityLog::warning('mcp', 'restricted.api_kept', 'Restricted tools: a save by ' . $who
+				. ' tried to change ' . implode(', ', $pending['api_attempted']) . '; the stored values were kept. Switches are changed on the Options screen only, the timer settings by a Super User only.', [
 				'user_id' => $pending['user_id'],
 				'details' => ['keys' => $pending['api_attempted']],
 			]);

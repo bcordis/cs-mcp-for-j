@@ -26,14 +26,17 @@ final class RestrictedStatusField extends FormField
 
 	protected function getInput(): string
 	{
-		$hidden = '<input type="hidden" name="' . htmlspecialchars($this->name, ENT_QUOTES, 'UTF-8') . '" id="'
-			. htmlspecialchars($this->id, ENT_QUOTES, 'UTF-8') . '" value="' . time() . '">';
-
+		// Status first: render() switches off what is due, so the page time
+		// taken after it is never earlier than an automatic switch-off the
+		// page doesn't show.
 		try {
 			$status = RestrictedStatus::render();
 		} catch (\Throwable $e) {
 			$status = '';
 		}
+
+		$hidden = '<input type="hidden" name="' . htmlspecialchars($this->name, ENT_QUOTES, 'UTF-8') . '" id="'
+			. htmlspecialchars($this->id, ENT_QUOTES, 'UTF-8') . '" value="' . time() . '">';
 
 		return $hidden . $status;
 	}

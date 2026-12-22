@@ -366,18 +366,45 @@ final class RestrictedTimer
 	 */
 	public static function lockFromApi(array $posted, array $stored): array
 	{
-		$attempted = [];
-		$keys      = [self::MINUTES_KEY, self::KEEP_KEY, self::NOTIFY_KEY];
+		$keys = [self::MINUTES_KEY, self::KEEP_KEY, self::NOTIFY_KEY];
 
 		foreach (self::privileges() as $privilege) {
 			$keys[] = 'allow_' . $privilege;
 		}
 
-		foreach ($keys as $key) {
-			$was = $stored[$key] ?? null;
-			$now = $posted[$key] ?? null;
+		return self::keepStored($posted, $stored, $keys);
+	}
 
-			if (json_encode($was) !== json_encode($now) && !($was === null && $now === null)) {
+	/**
+	 * A save by someone who may change MCP for J's Options (core.options) but
+	 * is not a Super User: the switches still work as before, but the timer
+	 * settings (limit, switches that stay on, email) keep their stored
+	 * values. Otherwise they could switch the email off in one save and a
+	 * tool on, for good, in the next, with nobody told.
+	 *
+	 * @param  array<string,mixed> $posted
+	 * @param  array<string,mixed> $stored
+	 * @return array{params: array<string,mixed>, attempted: string[]}
+	 */
+	public static function lockTimerSettings(array $posted, array $stored): array
+	{
+		return self::keepStored($posted, $stored, [self::MINUTES_KEY, self::KEEP_KEY, self::NOTIFY_KEY]);
+	}
+
+	/**
+	 * @param  array<string,mixed> $posted
+	 * @param  array<string,mixed> $stored
+	 * @param  string[]            $keys
+	 * @return array{params: array<string,mixed>, attempted: string[]}
+	 */
+	private static function keepStored(array $posted, array $stored, array $keys): array
+	{
+		$attempted = [];
+
+		foreach ($keys as $key) {
+			// Compared as the timer reads them, so a form default for a key
+			// not stored yet ("60" for nothing) is not reported as an attempt.
+			if (self::meaning($posted, $key) !== self::meaning($stored, $key)) {
 				$attempted[] = $key;
 			}
 
@@ -389,6 +416,18 @@ final class RestrictedTimer
 		}
 
 		return ['params' => $posted, 'attempted' => $attempted];
+	}
+
+	/** @param array<string,mixed> $params */
+	private static function meaning(array $params, string $key): string
+	{
+		return match (true) {
+			$key === self::MINUTES_KEY        => (string) self::minutes($params),
+			$key === self::KEEP_KEY           => implode(',', self::keptList($params)),
+			$key === self::NOTIFY_KEY         => self::notifies($params) ? '1' : '0',
+			str_starts_with($key, 'allow_')   => self::isOn($params, substr($key, 6)) ? '1' : '0',
+			default                           => (string) json_encode($params[$key] ?? null),
+		};
 	}
 
 	/**
