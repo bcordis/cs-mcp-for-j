@@ -104,6 +104,18 @@ trait UninstallTrait
 				->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
 				->where($db->quoteName('package_id') . ' = ' . (int) $row['extension_id']))->loadAssocList() ?: [];
 
+			// Joomla removes a package's children by its manifest's file list, so a
+			// plugin row whose package_id was never set counts too.
+			$manifest = (defined('JPATH_MANIFESTS') ? JPATH_MANIFESTS : JPATH_ADMINISTRATOR . '/manifests') . '/packages/' . basename((string) $row['element']) . '.xml';
+			$xml      = is_file($manifest) ? @simplexml_load_file($manifest, 'SimpleXMLElement', LIBXML_NONET) : false;
+
+			foreach ($xml instanceof \SimpleXMLElement ? ($xml->xpath('//files/file[@type="plugin"]') ?: []) : [] as $file) {
+				$group = (string) $file['group'];
+				$id    = (string) $file['id'];
+				$id    = preg_replace('/^plg_' . preg_quote($group, '/') . '_/i', '', $id) ?? $id;
+				$children[] = ['folder' => $group, 'element' => $id];
+			}
+
 			foreach ($children as $child) {
 				$keep = PrivilegeGuard::uninstallRefusal('plugin', (string) $child['folder'], (string) $child['element']);
 

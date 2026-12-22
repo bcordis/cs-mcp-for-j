@@ -316,6 +316,18 @@ $s = src($tools . 'Templates/UpdateTemplateStyleTool.php');
 $h = substr($s, (int) strpos($s, "if (array_key_exists('home', \$arguments)) {"), 400);
 check(before($h, "requireCoreAction(\$actor, 'core.edit.state', 'com_templates'", 'validateHome('), 'update_template_style: home needs Edit State');
 
+// Uninstall: a package's plugins also come from its manifest's file list.
+$s = src($tools . 'Extensions/UninstallTrait.php');
+check(str_contains($s, "'/packages/' . basename((string) \$row['element']) . '.xml'"), 'uninstall: reads the package manifest');
+check(str_contains($s, "xpath('//files/file[@type=\"plugin\"]')") && str_contains($s, 'LIBXML_NONET'), 'uninstall: manifest plugin entries, no network');
+$xml = simplexml_load_string('<extension type="package"><files><file type="plugin" id="plg_authentication_foo" group="authentication">a.zip</file><file type="plugin" id="bar" group="multifactorauth">b.zip</file><file type="component" id="com_x">c.zip</file></files></extension>');
+$found = [];
+foreach ($xml->xpath('//files/file[@type="plugin"]') ?: [] as $file) {
+	$found[] = (string) $file['group'] . '/' . preg_replace('/^plg_' . preg_quote((string) $file['group'], '/') . '_/i', '', (string) $file['id']);
+}
+check($found === ['authentication/foo', 'multifactorauth/bar'], 'uninstall: manifest ids resolve to folder/element');
+check(is_string($pg::uninstallRefusal('plugin', 'authentication', 'foo')), 'uninstall: such a manifest entry is refused');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
