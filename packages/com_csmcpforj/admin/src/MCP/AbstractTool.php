@@ -11,7 +11,6 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\MCP;
 
 \defined('_JEXEC') or die;
 
-use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\FormDataFilter;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\CMSApplication;
@@ -701,7 +700,7 @@ abstract class AbstractTool implements ToolInterface
 		$noForm = static function (array $data): array {
 			$walk = static function (array $data) use (&$walk): array {
 				foreach ($data as $key => $value) {
-					if (is_string($key) && (in_array($key, ['password', 'password1', 'password2'], true) || ActivityLog::isSecretKey($key))) {
+					if (is_string($key) && (in_array($key, ['password', 'password1', 'password2'], true) || preg_match('/(^|[._-])(password[12]?|passwd|pwd|secret|client_secret|api_?key|private_?key|token|access_?token|refresh_?token|dlid|download_?key)$/i', $key) === 1)) {
 						continue;
 					}
 
