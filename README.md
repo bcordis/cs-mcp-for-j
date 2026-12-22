@@ -528,7 +528,7 @@ The add-ons are built independently by Cybersalt; you need the third-party exten
 
 ## Activity log
 
-**Components → MCP for J → Logs** records connections, every tool call (which tool, ids, choices and timing), refusals and OAuth sign-in steps, with filters and CSV export. The text an AI app sends to a tool (names, notes, messages, amounts) is not stored, only its length; error messages are cleaned of it, of e-mail addresses and of the details of web addresses. A Super User can store the text too, while tracking down a problem: Options → Logging → **Tool call details**. Entries are kept 30 days by default (never more than the newest 20,000). Tokens, codes, client secrets and password-like arguments are never written to it.
+**Components → MCP for J → Logs** records connections, every tool call (which tool, ids, choices and timing), refusals and OAuth sign-in steps, with filters and CSV export. The text an AI app sends to a tool (names, notes, messages, amounts) is not stored, only its length, and of an error only what kind of problem it was ("not found", "needs confirm"). A Super User can store the text too, while tracking down a problem: Options → Logging → **Tool call details**. Entries are kept 30 days by default (never more than the newest 20,000). OAuth tokens, codes and client secrets, and arguments named like a password, token or key, are never written to it.
 
 ## Diagnostics
 

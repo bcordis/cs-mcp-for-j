@@ -56,6 +56,9 @@ final class CreateTemplateOverrideTool extends AbstractTool
 
 	public function getRequiredPermission(): string { return 'write'; }
 
+	/** Which template file was changed belongs in the log. */
+	public function getLoggableArguments(): array { return ['template', 'source']; }
+
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		$this->refuseUnknownArguments($arguments);

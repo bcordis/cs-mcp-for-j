@@ -31,9 +31,11 @@ use Joomla\Utilities\IpHelper;
  *     table is missing or the database refuses the write, the entry goes to
  *     PHP's error_log instead, and further writes in this request are skipped.
  *   - Callers never pass tokens, codes, client secrets or PKCE verifiers.
- *   - What an AI app sends to a tool is private unless known to be harmless:
- *     CallPrivacy keeps ids, choices and switches, and only the length of
- *     text. Options → Logging can store the text too (redact()), for a while.
+ *   - What an AI app sends to a tool, and what the tool answers, is private
+ *     unless known to be harmless (see CallPrivacy). While a call runs, an
+ *     entry is stored as written only when its writer says it holds no
+ *     private text ('no_private_text' => true in the context); any other is
+ *     stored without its text. Options → Logging can store text, for a while.
  *
  * Status values: success, info, warning, error. Sources: oauth (the
  * authorization server), auth (credentials arriving at the MCP endpoint),
@@ -100,8 +102,8 @@ final class ActivityLog
 	/** Merged into every entry written during this request (e.g. the OAuth app). */
 	private static array $requestContext = [];
 
-	/** The arguments of the tool call that is running, null between calls. */
-	private static ?array $call = null;
+	/** A tool or prompt is running. */
+	private static bool $inCall = false;
 
 	public static function success(string $source, string $event, string $summary, array $context = []): void
 	{
@@ -126,6 +128,16 @@ final class ActivityLog
 	/** An error entry carrying the exception's class, message, location and trace. */
 	public static function exception(string $source, string $event, \Throwable $e, array $context = []): void
 	{
+		// 'private' => true: outside a call, but the message can still hold what a person sent.
+		if ((self::$inCall || !empty($context['private'])) && !self::keepsText()) {
+			$where              = CallPrivacy::exception($e, defined('JPATH_ROOT') ? JPATH_ROOT : '');
+			$context['details'] = (is_array($context['details'] ?? null) ? $context['details'] : []) + ['exception' => $where];
+
+			self::write('error', $source, $event, $where['class'] . ': ' . $where['reason'], ['no_private_text' => true] + $context);
+
+			return;
+		}
+
 		$context['details'] = array_merge(
 			is_array($context['details'] ?? null) ? $context['details'] : [],
 			['exception' => self::describeThrowable($e)]
@@ -144,20 +156,20 @@ final class ActivityLog
 	}
 
 	/**
-	 * A tool call starts: until endCall(), every entry is cleaned of what the
-	 * app sent, including the ones a tool writes itself (see CallPrivacy).
+	 * A tool or prompt runs until endCall(). Entries written in between that
+	 * don't say 'no_private_text' are stored without their text.
 	 */
-	public static function beginCall(array $arguments): void
+	public static function beginCall(): void
 	{
-		self::$call = $arguments;
+		self::$inCall = true;
 	}
 
 	public static function endCall(): void
 	{
-		self::$call = null;
+		self::$inCall = false;
 	}
 
-	/** Options → Logging → Tool call details: store the text of arguments as well? Off by default. */
+	/** Options → Logging → Tool call details: store text as well? Off by default. */
 	public static function keepsText(): bool
 	{
 		try {
@@ -187,7 +199,8 @@ final class ActivityLog
 	public static function redact(mixed $value, int $depth = 0): mixed
 	{
 		if (is_string($value)) {
-			$len = mb_strlen($value);
+			$value = CallPrivacy::maskSecrets($value);
+			$len   = mb_strlen($value);
 
 			return $len > 300 ? mb_substr($value, 0, 300) . '… (' . $len . ' chars)' : $value;
 		}
@@ -238,28 +251,6 @@ final class ActivityLog
 		return $out;
 	}
 
-	/** The details of an entry about a tool call, cleaned. 'arguments' is a summary already. */
-	private static function withoutPrivateText(mixed $details, array $arguments): mixed
-	{
-		if (is_string($details)) {
-			return CallPrivacy::clean($details, $arguments);
-		}
-
-		if (!is_array($details)) {
-			return $details;
-		}
-
-		foreach ($details as $key => $value) {
-			if ($key === 'trace' && is_string($value)) {
-				$details[$key] = CallPrivacy::cleanTrace($value);
-			} elseif ($key !== 'arguments') {
-				$details[$key] = self::withoutPrivateText($value, $arguments);
-			}
-		}
-
-		return $details;
-	}
-
 	private static function write(string $status, string $source, string $event, string $summary, array $context): void
 	{
 		if (self::$broken) {
@@ -275,9 +266,12 @@ final class ActivityLog
 		$context = array_merge(self::$requestContext, $context);
 		$details = $context['details'] ?? null;
 
-		if (self::$call !== null && !self::keepsText()) {
-			$summary = CallPrivacy::clean($summary, self::$call);
-			$details = self::withoutPrivateText($details, self::$call);
+		// MCP for J's own audit entries (who changed which protection) stay as they are.
+		if (self::$inCall && empty($context['no_private_text']) && $source !== 'auth'
+			&& !in_array($event, self::AUDIT_EVENTS, true) && !self::keepsText()) {
+			$summary            = 'Entry written by a tool: ' . CallPrivacy::reason($summary);
+			$details            = null;
+			$context['subject'] = CallPrivacy::name((string) ($context['subject'] ?? ''));
 		}
 
 		if ($source === 'oauth' || $source === 'auth') {

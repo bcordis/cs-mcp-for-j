@@ -14,6 +14,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Media;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\MediaUploadHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\SafeFetch;
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
+use Cybersalt\Component\Csmcpforj\Administrator\Log\CallPrivacy;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
@@ -174,9 +175,12 @@ final class UploadMediaTool extends AbstractTool
 		$overwrite = (bool) ($arguments['overwrite'] ?? false);
 		$stored    = MediaUploadHelper::store($actor, (string) ($arguments['folder'] ?? 'images'), $filename, $bytes, $overwrite);
 
-		ActivityLog::info('mcp', 'media.upload', $actor->username . ' uploaded ' . $stored['path'] . ' (' . $stored['size'] . ' bytes, from ' . $source . ').', [
+		$file = ActivityLog::keepsText() ? $stored['path'] : CallPrivacy::file($stored['path']);
+
+		ActivityLog::info('mcp', 'media.upload', $actor->username . ' uploaded ' . $file . ' (' . $stored['size'] . ' bytes, from ' . $source . ').', [
 			'user_id' => (int) $actor->id,
-			'subject' => $stored['path'],
+			'subject' => $file,
+			'no_private_text' => true,
 		]);
 
 		return ToolResult::json(['ok' => true, 'source' => $source] + $stored);

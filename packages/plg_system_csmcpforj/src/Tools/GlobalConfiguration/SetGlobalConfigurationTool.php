@@ -62,6 +62,9 @@ final class SetGlobalConfigurationTool extends AbstractTool
 
 	public function requiresPrivilege(): ?string { return 'global_config'; }
 
+	/** Which settings were changed, and to what, belongs in the log. Passwords and keys stay out. */
+	public function getLoggableArguments(): array { return ['settings']; }
+
 	public function getMcpAnnotations(): array
 	{
 		return ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => true, 'openWorldHint' => false];

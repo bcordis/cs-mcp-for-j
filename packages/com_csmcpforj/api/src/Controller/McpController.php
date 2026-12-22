@@ -12,6 +12,7 @@ namespace Cybersalt\Component\Csmcpforj\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
+use Cybersalt\Component\Csmcpforj\Administrator\Log\CallPrivacy;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AddonTargets;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\Server;
@@ -89,7 +90,9 @@ final class McpController extends BaseController
 		} catch (JsonException $e) {
 			ActivityLog::warning('mcp', 'request', 'Request body was not valid JSON: ' . $e->getMessage(), [
 				'user_id' => (int) $user->id,
-				'details' => ['body_start' => mb_substr($raw, 0, 300), 'body_bytes' => strlen($raw)],
+				// What an app sent stays out of the log unless the site chose to store text (CallPrivacy).
+				'details' => (ActivityLog::keepsText() ? ['body_start' => CallPrivacy::maskSecrets(mb_scrub(mb_strcut($raw, 0, 300)))] : [])
+					+ ['body_bytes' => strlen($raw)],
 			]);
 			$this->sendJson(
 				['jsonrpc' => '2.0', 'id' => null, 'error' => ['code' => -32700, 'message' => 'Parse error: ' . $e->getMessage()]],

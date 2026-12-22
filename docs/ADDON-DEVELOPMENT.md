@@ -202,16 +202,18 @@ On Joomla 5.4.11 / 6.2.1 and later, Joomla itself also requires **Access Web Ser
 
 ### What the Logs keep of a call
 
-You don't have to do anything to keep private data out of MCP for J's Logs. By default a call is stored with its ids, `true` / `false`, and values your schema lists in an `enum`; any other text or number is stored as `[text, 212 characters]` or `[number]`. Error messages are cleaned of what the app sent, of e-mail addresses and of quoted text of more than one word, and nothing of a successful answer is stored.
+You don't have to do anything to keep private data out of MCP for J's Logs. By default a call is stored with its record ids, `true` / `false`, and values your schema lists in an `enum`. Any other text or number becomes `[text, 212 characters]` or `[number]`, and an answer only its length. Of an error text the Logs keep which known kinds of problem it names ("not found", "needs confirm", "status 409") and which of your arguments it mentions.
 
-- Put fixed choices in an `enum`, so they show up in the Logs.
+- Put fixed choices in an `enum`, so they show up in the Logs, and use plain words in errors ("… was not found", "Pass confirm: true").
 - When an argument is harmless and useful for support, such as the address a package was installed from, name it in an optional method. Arguments that look like secrets stay hidden whatever you list.
+- When an id or a choice says something private together with the rest (an employee and the leave type "sick"), name it as private.
 
 ```php
 public function getLoggableArguments(): array { return ['url']; }
+public function getPrivateArguments(): array { return ['leave_type_id']; }
 ```
 
-- Don't put names or other people's data into error messages when an id will do.
+- An entry your add-on writes itself with `ActivityLog` while a call runs is stored without its text, unless its context has `'no_private_text' => true`. Set that only when it holds nothing the app sent and nothing from the site's records.
 
 ## 6. Constructors must be cheap
 

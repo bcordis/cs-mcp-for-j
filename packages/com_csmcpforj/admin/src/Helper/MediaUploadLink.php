@@ -12,6 +12,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\Helper;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
+use Cybersalt\Component\Csmcpforj\Administrator\Log\CallPrivacy;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Factory;
@@ -181,9 +182,11 @@ final class MediaUploadLink
 				$bytes  = (string) file_get_contents((string) $files['tmp_name'][$i]);
 				$stored = MediaUploadHelper::store($user, $folder, $name, $bytes, false);
 
-				ActivityLog::info('mcp', 'media.upload_link', $user->username . ' uploaded ' . $stored['path'] . ' through an upload link (' . $stored['size'] . ' bytes).', [
+				$file = ActivityLog::keepsText() ? $stored['path'] : CallPrivacy::file($stored['path']);
+
+				ActivityLog::info('mcp', 'media.upload_link', $user->username . ' uploaded ' . $file . ' through an upload link (' . $stored['size'] . ' bytes).', [
 					'user_id' => (int) $user->id,
-					'subject' => $stored['path'],
+					'subject' => $file,
 				]);
 
 				$notes = $stored['processing']['notes'] ?? [];
@@ -192,7 +195,7 @@ final class MediaUploadLink
 				$out[] = ['name' => $name, 'ok' => false, 'text' => $e instanceof McpException ? $e->getMessage() : self::t('COM_CSMCPFORJ_UPLOAD_LINK_FAILED')];
 
 				if (!$e instanceof McpException) {
-					ActivityLog::exception('mcp', 'media.upload_link', $e, ['user_id' => (int) $user->id]);
+					ActivityLog::exception('mcp', 'media.upload_link', $e, ['user_id' => (int) $user->id, 'private' => true]);
 				}
 			}
 		}

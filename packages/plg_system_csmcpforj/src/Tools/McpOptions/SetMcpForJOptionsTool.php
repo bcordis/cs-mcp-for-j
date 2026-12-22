@@ -227,7 +227,9 @@ final class SetMcpForJOptionsTool extends AbstractTool
 		ActivityLog::warning('mcp', 'options.changed', 'MCP for J settings changed by ' . $actor->username
 			. ' through set_mcp_for_j_options: ' . implode('; ', $summary) . '.', [
 				'user_id' => (int) $actor->id,
-				'changes' => $changes,
+				'details' => ['changes' => $changes],
+				// MCP for J's own settings: which one, from what, to what.
+				'no_private_text' => true,
 			]);
 
 		$result = [
