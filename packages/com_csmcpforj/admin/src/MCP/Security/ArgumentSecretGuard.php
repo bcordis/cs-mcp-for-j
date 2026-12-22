@@ -73,8 +73,11 @@ final class ArgumentSecretGuard
 
 		foreach ($secrets as $secret) {
 			$out[] = $secret;
-			$out[] = rawurlencode($secret);
-			$out[] = urlencode($secret);
+			// Percent-encoding hex can be either case (%2F or %2f).
+			foreach ([rawurlencode($secret), urlencode($secret)] as $encoded) {
+				$out[] = $encoded;
+				$out[] = (string) preg_replace_callback('/%[0-9A-F]{2}/', static fn (array $m): string => strtolower($m[0]), $encoded);
+			}
 
 			for ($lead = 0; $lead < 3; $lead++) {
 				$b64 = base64_encode(str_repeat("\0", $lead) . $secret);

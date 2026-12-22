@@ -144,6 +144,7 @@ check($refuses(['a' => 'x' . $secret . 'y']), 'secret guard: plain value');
 check($refuses(['params' => [$secret => 'v']]), 'secret guard: array key');
 check($refuses(['u' => 'https://x.test/?t=' . rawurlencode($secret)]), 'secret guard: rawurlencoded');
 check($refuses(['u' => 'https://x.test/?t=' . urlencode($secret)]), 'secret guard: urlencoded');
+check($refuses(['u' => 'https://x.test/?t=' . preg_replace_callback('/%[0-9A-F]{2}/', static fn ($m) => strtolower($m[0]), rawurlencode($secret))]), 'secret guard: lower-case percent encoding');
 foreach (['', 'a', 'ab', 'abc'] as $lead) {
 	$b = base64_encode($lead . 'Authorization: Bearer ' . $secret . ' end');
 	check($refuses(['body' => $b]), 'secret guard: base64 with ' . strlen($lead) . ' lead bytes');
