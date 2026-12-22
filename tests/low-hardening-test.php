@@ -236,6 +236,17 @@ check(str_contains($f, "['password', 'password1', 'password2']"), 'form filter: 
 check(substr_count($f, 'return $noForm($data);') === 4, 'form filter: all four no-form exits use the fallback');
 check(!preg_match('/\n\t\t\treturn \$data;\n\t\t\}(?!;)/', substr($f, 0, (int) strpos($f, 'FormDataFilter::decodeJsonGroups'))), 'form filter: no unfiltered early return');
 
+// Scheduled tasks and users go through their form's filters before the save.
+foreach ([
+	'ScheduledTasks/SaveScheduledTaskTrait.php' => '$data = $this->csmcpApplyFormTextFilters($model, $data, [\'type\' => $type]);',
+	'Users/CreateUserTool.php'                  => '$model->save($this->csmcpApplyFormTextFilters($model, $data))',
+	'Users/UpdateUserTool.php'                  => '$model->save($this->csmcpApplyFormTextFilters($model, $data))',
+] as $file => $needle) {
+	$s = src($tools . $file);
+	check(str_contains($s, $needle), "$file filters before saving");
+	check(str_starts_with($file, 'Scheduled') ? strpos($s, $needle) < strpos($s, '$model->save($data)') : !str_contains($s, '$model->save($data)'), "$file has no unfiltered save");
+}
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

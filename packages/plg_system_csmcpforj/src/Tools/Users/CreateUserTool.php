@@ -148,7 +148,9 @@ final class CreateUserTool extends AbstractTool
 		// ApiApplication, so every new user died here with a TypeError (#55).
 		// Listeners ordered after it do not run, hence the warning below.
 		try {
-			$ok    = (bool) $model->save($data);
+			// The user form's filters (name, username, e-mail, params), as the
+			// Users screen runs them; passwords use filter="raw" and pass as sent.
+			$ok    = (bool) $model->save($this->csmcpApplyFormTextFilters($model, $data));
 			$error = (string) ($model->getError() ?: '');
 		} catch (\Throwable $e) {
 			$ok    = false;

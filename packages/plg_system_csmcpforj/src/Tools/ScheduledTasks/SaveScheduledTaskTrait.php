@@ -42,6 +42,10 @@ trait SaveScheduledTaskTrait
 			return ToolResult::error('Nothing was saved. ' . $e->getMessage());
 		}
 
+		// The task form's own filters (title, note, the type's options), as the
+		// Scheduled Tasks screen runs them; the type picks the form.
+		$data = $this->csmcpApplyFormTextFilters($model, $data, ['type' => $type]);
+
 		if (!$model->save($data)) {
 			return ToolResult::error('Nothing was saved. com_scheduler refused: ' . strip_tags((string) $model->getError()));
 		}
