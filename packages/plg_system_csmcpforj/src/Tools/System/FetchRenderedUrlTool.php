@@ -59,14 +59,20 @@ final class FetchRenderedUrlTool extends AbstractTool
 	private const PREFIX_PAGES = ['nginx_status', 'nginx-status', 'basic_status', 'stub_status', 'fpm-status', 'php-fpm-status'];
 
 	/**
-	 * Ordinary words used for server pages too: PHP-FPM's status and ping
-	 * paths, and server tools that Linux packages install for every site with
-	 * "Require local" (so they answer this server's own address). Refused as
-	 * the domain root's first segment when it is the word itself or the word
+	 * PHP-FPM's status and ping paths, ordinary words too. Refused as the
+	 * domain root's first segment when it is the word itself or the word
 	 * followed by a separator ("status", "status/x", "status-x", "status.php"),
 	 * so pages such as "statusboard" or "pinging" still work.
 	 */
-	private const DOMAIN_ROOT_PAGES = ['status', 'ping', 'munin', 'phppgadmin', 'phpmyadmin', 'cacti', 'nagios', 'nagios3', 'nagios4', 'icinga', 'icingaweb2', 'zabbix'];
+	private const DOMAIN_ROOT_PAGES = ['status', 'ping'];
+
+	/**
+	 * Server tools that Linux packages add to every site, often limited to
+	 * requests from the server itself ("Require local"), which this fetch is.
+	 * Refused at the start of the domain root's first segment, because nginx
+	 * matches such a location by prefix.
+	 */
+	private const SERVER_TOOLS = ['munin', 'phppgadmin', 'phpmyadmin', 'phpsysinfo', 'adminer', 'cacti', 'nagios', 'icinga', 'zabbix', 'ganglia', 'mrtg', 'smokeping'];
 
 	/**
 	 * Cloud metadata services outside the link-local ranges (Alibaba, Azure
@@ -155,6 +161,21 @@ final class FetchRenderedUrlTool extends AbstractTool
 			return ToolResult::error('Refusing to fetch: pass a path on this site or a full http(s) URL on it.');
 		}
 
+		// Without a Live Site URL the address comes from this request alone (no
+		// lookup), so a site setup that is refused says so at once. A Live Site
+		// URL's name is looked up under the lock below.
+		$siteRoot = null;
+		$target   = null;
+
+		if ($this->liveSite() === '') {
+			try {
+				$siteRoot = $this->siteRoot();
+				$target   = $this->siteTarget($siteRoot);
+			} catch (\RuntimeException $e) {
+				return ToolResult::error($e->getMessage());
+			}
+		}
+
 		// One page fetch at a time: each holds this PHP worker while another one
 		// serves the page (or a Live Site URL's name is looked up), and a small
 		// pool must not be filled with them.
@@ -165,7 +186,7 @@ final class FetchRenderedUrlTool extends AbstractTool
 		}
 
 		if ($lock === null) {
-			return ToolResult::error('Could not create a lock file in Joomla\'s temp folder (Global Configuration → Server → Path to Temp Folder) or the site\'s tmp or cache folder, so the page was not fetched: one of them must be writable, because only one page fetch may run at a time.');
+			return ToolResult::error('Could not create or open the lock file in Joomla\'s temp folder (Global Configuration → Server → Path to Temp Folder) or the site\'s tmp or cache folder, so the page was not fetched: one of them must be writable by the web server, because only one page fetch may run at a time.');
 		}
 
 		$deadline  = microtime(true) + $timeout;
@@ -173,20 +194,30 @@ final class FetchRenderedUrlTool extends AbstractTool
 		$refused   = null;
 
 		try {
-			try {
-				$siteRoot = $this->siteRoot();
-				$target   = $this->siteTarget($siteRoot);
-			} catch (\RuntimeException $e) {
-				return ToolResult::error($e->getMessage());
+			if ($target === null) {
+				try {
+					$siteRoot = $this->siteRoot();
+					$target   = $this->siteTarget($siteRoot);
+				} catch (\RuntimeException $e) {
+					return ToolResult::error($e->getMessage());
+				}
 			}
 
 			// Normalise to absolute URL on this site, then check it is this site.
 			$absoluteUrl = preg_match('#^https?://#i', $path) === 1 ? $path : $siteRoot . ltrim($path, '/');
 
 			if (!$this->sameSite($absoluteUrl, $target, false)) {
+				$word = $this->serverPageName($absoluteUrl, $target);
+
+				if ($word !== null && $this->sameSite($absoluteUrl, $target, false, false)) {
+					return ToolResult::error('Refusing to fetch: the first part of the path, "' . $word . '", is also the name of a server status page or server tool, '
+						. 'and those are never fetched (they may answer requests from this server itself). If it is a page of this site, fetch it by its '
+						. 'index.php?option=… address instead.');
+				}
+
 				return ToolResult::error('Refusing to fetch: that is not a page of this site. Pass a path, or a full URL on '
 					. mb_scrub($target['scheme'] . '://' . $target['host'] . ($target['port'] !== $this->defaultPort($target['scheme']) ? ':' . $target['port'] : '')
-					. $target['path'], 'UTF-8') . ' (inside the site\'s folder, no user name or password, not a server status or server tool page).');
+					. $target['path'], 'UTF-8') . ' (inside the site\'s folder, no user name or password).');
 			}
 
 			while (true) {
@@ -596,9 +627,10 @@ final class FetchRenderedUrlTool extends AbstractTool
 	 * for a redirect from the site itself with a Live Site URL, the standard
 	 * port of the other scheme, so an http root may follow its own redirect to
 	 * https), no user name or password, a path inside the site's folder once
-	 * decoded and dot-segments removed, and not a server status page.
+	 * decoded and dot-segments removed, and (unless $serverPages is false)
+	 * not a server status page or server tool.
 	 */
-	private function sameSite(string $url, array $target, bool $otherScheme): bool
+	private function sameSite(string $url, array $target, bool $otherScheme, bool $serverPages = true): bool
 	{
 		$parts = parse_url($url);
 
@@ -626,28 +658,51 @@ final class FetchRenderedUrlTool extends AbstractTool
 			return false;
 		}
 
-		$first = strtolower(explode('/', ltrim(substr($path, \strlen($target['path']) - 1), '/'))[0]);
+		return !$serverPages || $this->serverPageName($url, $target) === null;
+	}
+
+	/**
+	 * The server status page or server tool name the URL's path starts with
+	 * (as the web server reads the path), or null. Names come from this
+	 * class's own lists, so they are safe to show.
+	 */
+	private function serverPageName(string $url, array $target): ?string
+	{
+		$path = $this->normalPath((string) (parse_url($url, PHP_URL_PATH) ?? '/'));
+
+		if ($path === null) {
+			return null;
+		}
+
+		$rel   = str_starts_with($path . '/', $target['path']) ? substr($path, \strlen($target['path']) - 1) : $path;
+		$first = strtolower(explode('/', ltrim($rel, '/'))[0]);
 		$top   = strtolower(explode('/', ltrim($path, '/'))[0]);
 
 		foreach (self::PREFIX_PAGES as $page) {
 			if (str_starts_with($first, $page) || str_starts_with($top, $page)) {
-				return false;
+				return $page;
 			}
 		}
 
 		foreach (self::SERVER_PAGES as $page) {
 			if ($this->isWord($first, $page) || $this->isWord($top, $page)) {
-				return false;
+				return $page;
 			}
 		}
 
 		foreach (self::DOMAIN_ROOT_PAGES as $page) {
 			if ($this->isWord($top, $page)) {
-				return false;
+				return $page;
 			}
 		}
 
-		return true;
+		foreach (self::SERVER_TOOLS as $page) {
+			if (str_starts_with($top, $page)) {
+				return $page;
+			}
+		}
+
+		return null;
 	}
 
 	/** The segment is the word itself, or the word followed by anything but a letter or digit. */
@@ -730,8 +785,11 @@ final class FetchRenderedUrlTool extends AbstractTool
 	 * another fetch holds it, null when no lock file can be made (the fetch
 	 * is then refused: it never runs unlocked). Add-ons that fetch a page of
 	 * the site use the same file, so the two never hold two workers at once.
-	 * When the temp folder can't be written (a path left over from a move),
-	 * the site's own tmp folder, then its cache folder, is used instead.
+	 * When the temp folder is missing or can't be written (a path left over
+	 * from a move), the site's own tmp folder, then its cache folder, is used
+	 * instead. A lock file that already exists is always the one used, even
+	 * if it can't be opened (then the fetch is refused), so two fetches never
+	 * lock two different files.
 	 *
 	 * @return resource|false|null
 	 */
@@ -746,10 +804,16 @@ final class FetchRenderedUrlTool extends AbstractTool
 		}
 
 		foreach (array_unique(array_filter($dirs, static fn (string $d): bool => trim($d) !== '')) as $dir) {
-			$handle = @fopen(rtrim($dir, '/\\') . '/csmcpforj-fetch-rendered-url.lock', 'c');
+			$file = rtrim($dir, '/\\') . '/csmcpforj-fetch-rendered-url.lock';
+
+			if (!is_file($file) && !(is_dir($dir) && is_writable($dir))) {
+				continue;
+			}
+
+			$handle = @fopen($file, 'c');
 
 			if ($handle === false) {
-				continue;
+				return null;
 			}
 
 			if (!flock($handle, LOCK_EX | LOCK_NB)) {

@@ -193,7 +193,7 @@ namespace {
 	$check('page in another encoding: valid JSON', !$e && ($j['status'] ?? 0) === 200 && is_array($j), $t);
 
 	[$e, $t, $j] = $run(['path' => 'server-status']);
-	$check('server-status refused before any fetch', $e && str_contains($t, 'not a page of this site'), $t);
+	$check('server-status refused before any fetch', $e && str_contains($t, '"server-status", is also the name'), $t);
 
 	$cleanup();
 

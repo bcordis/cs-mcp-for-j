@@ -279,7 +279,12 @@ namespace {
 		['https://site.example/munin/', $root, false, false],
 		['https://site.example/Munin/index.html', $root, false, false],
 		['https://site.example/%6Dunin/', $root, false, false],
-		['https://site.example/muninx', $root, false, true],
+		['https://site.example/muninx', $root, false, false],
+		['https://site.example/cactus', $root, false, true],
+		['https://site.example/phpsysinfo/', $root, false, false],
+		['https://site.example/adminer.php', $root, false, false],
+		['https://site.example/smokeping/', $root, false, false],
+		['https://site.example/phpmyadmin2/', $root, false, false],
 		['https://site.example/phppgadmin/', $root, false, false],
 		['https://site.example/phpmyadmin/index.php', $root, false, false],
 		['https://site.example/cacti/', $root, false, false],
@@ -397,8 +402,10 @@ namespace {
 		['full URL to another port refused', ['url' => 'https://site.example:8443/'], 'not a page of this site'],
 		['full URL, other scheme refused', ['url' => 'http://site.example/'], 'not a page of this site'],
 		['full URL with user info refused', ['url' => 'https://u:p@site.example/'], 'not a page of this site'],
-		['server-status refused', ['path' => 'server-status'], 'not a page of this site'],
-		['nginx prefix refused', ['path' => 'nginx_statusx'], 'not a page of this site'],
+		['server-status refused, name shown', ['path' => 'server-status'], 'path, "server-status", is also the name'],
+		['server tool refused, name shown', ['path' => 'Cacti/graphs'], 'path, "cacti", is also the name'],
+		['server page via a full URL refused, name shown', ['url' => 'https://site.example/munin/'], '"munin"'],
+		['nginx prefix refused', ['path' => 'nginx_statusx'], '"nginx_status"'],
 		['../ above the root refused', ['path' => '../x'], 'not a page of this site'],
 	] as [$label, $args, $needle]) {
 		[$isErr, $text] = $run($args);
@@ -428,14 +435,14 @@ namespace {
 
 	$app->cfg['tmp_path'] = $tmp . '/no-such-folder';
 	[$isErr, $text] = $run(['path' => 'index.php']);
-	$check('run: no lock file refused (fail closed)', $isErr && str_contains($text, 'Could not create a lock file'), $text);
+	$check('run: no lock file refused (fail closed)', $isErr && str_contains($text, 'Could not create or open the lock file'), $text);
 
 	// Temp folder gone (a path left from a move): the site's tmp, then cache folder.
 	define('JPATH_ROOT', $tmp . '/root');
 	@mkdir($tmp . '/root');
 	@mkdir($tmp . '/root/cache');
 	[$isErr, $text] = $run(['path' => 'server-status']);
-	$check('run: lock falls back to the site\'s cache folder', $isErr && str_contains($text, 'not a page of this site'), $text);
+	$check('run: lock falls back to the site\'s cache folder', $isErr && str_contains($text, 'is also the name'), $text);
 	$check('run: fallback lock file made', is_file($tmp . '/root/cache/csmcpforj-fetch-rendered-url.lock'));
 	$holder = fopen($tmp . '/root/cache/csmcpforj-fetch-rendered-url.lock', 'c');
 	flock($holder, LOCK_EX);
@@ -444,14 +451,36 @@ namespace {
 	flock($holder, LOCK_UN);
 	fclose($holder);
 	@unlink($tmp . '/root/cache/csmcpforj-fetch-rendered-url.lock');
+
+	// A lock path in the temp folder that exists but can't be opened: refused,
+	// never a second lock file in a fallback folder.
+	@mkdir($tmp . '/bad');
+	@mkdir($tmp . '/bad/csmcpforj-fetch-rendered-url.lock');
+	$app->cfg['tmp_path'] = $tmp . '/bad';
+	[$isErr, $text] = $run(['path' => 'server-status']);
+	$check('run: unusable lock path refused, no fallback', $isErr && str_contains($text, 'lock file'), $text);
+	$check('run: no fallback lock file made', !is_file($tmp . '/root/cache/csmcpforj-fetch-rendered-url.lock'));
+	@rmdir($tmp . '/bad/csmcpforj-fetch-rendered-url.lock');
+	@rmdir($tmp . '/bad');
+
+	// Refused site setups (no Live Site URL) say so even while another fetch holds the lock.
+	$app->cfg['tmp_path'] = $tmp;
+	$holder = fopen($tmp . '/csmcpforj-fetch-rendered-url.lock', 'c');
+	flock($holder, LOCK_EX);
+	$setServer('https://site.example/', '443', '127.0.0.1', true, 'https');
+	[$isErr, $text] = $run(['path' => 'index.php']);
+	$check('run: loopback refusal shown before the lock', $isErr && str_contains($text, 'proxy on this server'), $text);
+	$setServer('https://site.example/', '443', '203.0.113.5', true, 'https');
+	flock($holder, LOCK_UN);
+	fclose($holder);
+
 	@rmdir($tmp . '/root/cache');
 	@rmdir($tmp . '/root');
-	$app->cfg['tmp_path'] = $tmp;
 
 	// A Host that isn't valid UTF-8: the refusal text must still be valid UTF-8.
 	\Joomla\CMS\Uri\Uri::$root = "https://si\xffte.example/api/";
 	$setServer("https://si\xffte.example/", '443', '203.0.113.5', true, 'https');
-	[$isErr, $text] = $run(['path' => 'server-status']);
+	[$isErr, $text] = $run(['url' => 'https://other.example/']);
 	$check('run: non-UTF-8 Host gives a valid UTF-8 refusal', $isErr && mb_check_encoding($text, 'UTF-8') && json_encode($text) !== false, bin2hex($text));
 
 	// true/false arguments: "false" as text is false; anything else odd is refused.

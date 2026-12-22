@@ -755,7 +755,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			http_response_code(200);
 			header('Content-Type: application/json; charset=utf-8');
 			header('Cache-Control: no-store');
-			echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+			echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 			$app->close();
 			return;
 		}
@@ -949,7 +949,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 					. 'before any app can use the API. A Super User can allow it for this account\'s group in the Joomla admin: '
 					. 'Components > MCP for J > Options > Permissions (that allows it for MCP for J only).',
 			],
-		], JSON_UNESCAPED_SLASHES);
+		], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
 		$app->close();
 	}
@@ -972,7 +972,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			'jsonrpc' => '2.0',
 			'id'      => null,
 			'error'   => ['code' => -32601, 'message' => 'This server does not offer a server-to-client stream. Use POST.'],
-		], JSON_UNESCAPED_SLASHES);
+		], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
 		$app->close();
 	}
@@ -998,7 +998,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 					? 'Authentication required. Sign in with OAuth, or send a Joomla API token as a Bearer token.'
 					: $description,
 			],
-		], JSON_UNESCAPED_SLASHES);
+		], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
 		$app->close();
 	}
