@@ -51,7 +51,8 @@ $check = static function (string $name, bool $ok) use (&$fail, &$pass): void {
 	fwrite(STDERR, "FAIL: $name\n");
 };
 
-$skip = static fn (string $key): bool => ProParamsGuard::isManagedKey($key) || RestrictedTimer::isManagedKey($key);
+// As the system plugin calls it: only the restricted timer's own keys are left to their guard.
+$skip = static fn (string $key): bool => RestrictedTimer::isManagedKey($key);
 
 $stored = [
 	'read_only_mode'                => '1',
@@ -118,9 +119,14 @@ $check('reported: tool_access_rules', in_array('tool_access_rules', $m['attempte
 $check('not added: restricted_auto_off_keep (not stored)', !array_key_exists('restricted_auto_off_keep', $p));
 $check('not added: unknown key', !array_key_exists('brand_new_key', $p));
 $check('reported: unknown key', in_array('brand_new_key', $m['attempted'], true));
-$check('other guards\' keys passed through (pro_status)', $p['pro_status'] === 'active');
+$check('pro_* kept as stored (unchanged)', $p['pro_status'] === 'active');
 $check('other guards\' keys passed through (restricted_on_at_)', $p['restricted_on_at_mass_mail'] === '1800000000');
 $check('other guards\' keys not reported', !in_array('pro_status', $m['attempted'], true) && !in_array('restricted_on_at_mass_mail', $m['attempted'], true));
+$pro = G::mergeParams(['pro_status' => 'active-forged', 'pro_renewal_url' => 'javascript:x', 'pro_linked_by' => '42'] + $stored, $stored, $skip);
+$check('pro_* posted: kept as stored (does not depend on ProParamsGuard)', $pro['params']['pro_status'] === 'active' && !isset($pro['params']['pro_renewal_url']) && !isset($pro['params']['pro_linked_by']));
+$check('pro_* posted: reported', count(array_intersect(['pro_status', 'pro_renewal_url', 'pro_linked_by'], $pro['attempted'])) === 3);
+$rt = G::mergeParams(['restricted_on_at_install' => '1'] + $stored, $stored, $skip);
+$check('restricted timer keys left to their own guard', ($rt['params']['restricted_on_at_install'] ?? null) === '1' && $rt['attempted'] === []);
 $check('unchanged switch kept', $p['allow_mass_mail'] === '1');
 
 // A key the post dropped (com_config's form filter) is kept as stored.
@@ -265,7 +271,7 @@ $check('bad body not refused here', !G::isPermissionsPatch('com_config', 'com_cs
 $plugin = (string) file_get_contents($root . '/packages/plg_system_csmcpforj/src/Extension/Csmcpforj.php');
 $check('wiring: onAfterApiRoute subscribed', str_contains($plugin, "'onAfterApiRoute'                  => 'onAfterApiRoute'"));
 $check('wiring: API save guard called for the API app', preg_match("/isClient\\('api'\\)[^\\n]*ApiSaveGuard::isGuarded\\(\\\$table\\)/", $plugin) === 1);
-$check('wiring: protectTable called with both skip lists', str_contains($plugin, 'ProParamsGuard::isManagedKey($key) || RestrictedTimer::isManagedKey($key)'));
+$check('wiring: protectTable leaves only the restricted timer keys to their guard', str_contains($plugin, 'static fn (string $key): bool => RestrictedTimer::isManagedKey($key)'));
 
 $before = strpos($plugin, 'ApiSaveGuard::protectTable(');
 $pro    = strpos($plugin, 'ProParamsGuard::protectTable($table)');
@@ -276,5 +282,10 @@ $check('wiring: order restricted -> API guard -> ProParamsGuard', $watch !== fal
 $segment = substr($plugin, (int) $watch, (int) $before - (int) $watch);
 $check('wiring: API guard not swallowed by a catch', substr_count($segment, 'try {') === substr_count($segment, '} catch') - 1); // the segment starts inside the restricted block's try
 
+// set_plugin_params' own-plugin refusal ignores case (the database does).
+$spp = (string) file_get_contents($root . '/packages/plg_system_csmcpforj/src/Tools/Extensions/SetPluginParamsTool.php');
+$check('set_plugin_params: own-plugin check is case-insensitive', str_contains($spp, "in_array(strtolower(\$folder), ['system', 'webservices', 'api-authentication'], true) && strtolower(\$element) === 'csmcpforj'"));
+// The permissions refusal logs only requests with a credential, once a minute.
+$check('wiring: permissions refusal log throttled', str_contains($plugin, "HTTP_X_JOOMLA_TOKEN") && str_contains($plugin, "time() - 60"));
 echo "api-save-guard: $pass passed, $fail failed\n";
 exit($fail === 0 ? 0 : 1);

@@ -93,7 +93,8 @@ final class SetPluginParamsTool extends AbstractTool
 		// do (read-only mode, logging, OAuth). set_component_params already
 		// refuses com_csmcpforj; without this the same settings could be
 		// changed here. A Safety Vault switch to allow it is planned (#44).
-		if (in_array($folder, ['system', 'webservices', 'api-authentication'], true) && $element === 'csmcpforj') {
+		// Lower case: the database matches names without regard to case.
+		if (in_array(strtolower($folder), ['system', 'webservices', 'api-authentication'], true) && strtolower($element) === 'csmcpforj') {
 			return ToolResult::error(
 				'Refusing to change MCP for J\'s own plugin settings through MCP. The AI connects through MCP for J, '
 				. 'so changing these could loosen the limits on what it can do. Change them in the Joomla admin '

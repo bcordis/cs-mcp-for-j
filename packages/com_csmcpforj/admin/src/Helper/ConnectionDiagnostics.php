@@ -610,8 +610,24 @@ final class ConnectionDiagnostics
 
 		uksort($names, static fn (string $a, string $b): int => mb_strlen($b) <=> mb_strlen($a));
 
+		// Names of the connected apps may stay in (support needs them).
+		$apps = [];
+
+		foreach ($facts['connections'] ?? [] as $r) {
+			if ((string) ($r['client_name'] ?? '') !== '') {
+				$apps[(string) $r['client_name']] = true;
+			}
+		}
+
 		foreach ($facts['problems'] ?? [] as $p) {
 			$summary = self::maskNames(mb_substr((string) ($p['summary'] ?? ''), 0, 300), $names);
+
+			// A line with no user behind it (a failed sign-in, say) may quote
+			// what someone typed as a user name: shorten every quoted text but
+			// the connected apps' names.
+			if ((int) ($p['user_id'] ?? 0) === 0) {
+				$summary = (string) preg_replace_callback('/"([^"]{1,120})"/u', static fn (array $m): string => isset($apps[$m[1]]) ? $m[0] : '"' . self::maskName($m[1]) . '"', $summary);
+			}
 			$lines[] = '  ' . ($p['created'] ?? '') . ' ' . ($p['status'] ?? '') . ' ' . ($p['event'] ?? '') . ' [' . ($p['kind'] ?? '') . '] ' . self::scrub($summary);
 		}
 
@@ -633,7 +649,12 @@ final class ConnectionDiagnostics
 	{
 		$text = (string) preg_replace('/\b(mcpj_(?:at|rt|selftest)_)[A-Za-z0-9]+/', '$1…', $text);
 		$text = (string) preg_replace('/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/', '[e-mail]', $text);
+		$text = (string) preg_replace('/\b[a-f0-9]{40,}\b/i', '[hex]', $text);
+		// Joomla API tokens and other base64 secrets.
+		$text = (string) preg_replace('~(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{32,}={0,2}(?![A-Za-z0-9+/=])~', '[token]', $text);
+		// IP addresses (v4, and v6 with at least three colons, so times stay).
+		$text = (string) preg_replace('/(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])/', '[ip]', $text);
 
-		return (string) preg_replace('/\b[a-f0-9]{40,}\b/i', '[hex]', $text);
+		return (string) preg_replace('/(?<![0-9a-f:])(?:[0-9a-f]{0,4}:){3,7}[0-9a-f]{0,4}(?![0-9a-f:])/i', '[ip]', $text);
 	}
 }

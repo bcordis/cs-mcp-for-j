@@ -36,6 +36,13 @@ use Joomla\Database\DatabaseInterface;
  *    event, so the system plugin refuses that request outright
  *    (isPermissionsPatch(), onAfterApiRoute).
  *
+ * What this does NOT stop: a Super User's token can do anything Joomla's
+ * own API allows, for example create another Super User (/v1/users) and
+ * sign in to the administrator with it, or put a script in an
+ * administrator module. Those are Joomla's own powers for that account, not
+ * a way through this guard; the README says to give AI apps tokens of
+ * accounts that are not Super Users.
+ *
  * A person on the Options screen (administrator application) is not
  * affected. set_mcp_for_j_options (an API request too) posts the stored
  * values plus its validated changes, so it works as before.

@@ -224,6 +224,31 @@ $check('report: user name shortened everywhere', !str_contains($report, 'brentad
 $check('report: no token, e-mail or hash', !str_contains($report, str_repeat('ab', 32)) && !str_contains($report, 'owner@example.com') && !str_contains($report, hash('sha256', 'x')));
 $check('report: says what support needs', str_contains($report, 'https://example.org/api/index.php/v1/mcp') && str_contains($report, 'refresh_reuse') && str_contains($report, 'Authorization header check: ok'));
 $check('report: token addresses listed', str_contains($report, 'Token addresses: https://example.org/api/index.php/v1/mcp (4)'));
+// Review of the 2.19.0 RC (22 Dec): IPs, base64 tokens and typed user names.
+$f2 = $base;
+$f2['connections'] = $f['connections'];
+$f2['problems'] = [[
+	'created' => '2026-12-21 11:00:03', 'status' => 'warning', 'event' => 'auth.login', 'kind' => 'other', 'user_id' => 0,
+	'summary' => 'Sign-in refused for "typedname" from 203.0.113.7 and 2001:db8::1:2 with token c2hhMjU2OjY4OTpkZWFkYmVlZmRlYWRiZWVmZGVhZGJlZWY= for "Claude" at 11:00:03',
+]];
+$r2 = D::report($f2, D::findings($f2));
+$check('report: IPv4 removed', !str_contains($r2, '203.0.113.7'));
+$check('report: IPv6 removed', !str_contains($r2, '2001:db8::1:2'));
+$check('report: base64 token removed', !str_contains($r2, 'c2hhMjU2OjY4OTpkZWFkYmVlZmRlYWRiZWVm'));
+$check('report: typed user name shortened on a line with no user', !str_contains($r2, 'typedname') && str_contains($r2, '"ty***"'));
+$check('report: connected app name kept', str_contains($r2, 'for "Claude"'));
+$check('report: times kept', str_contains($r2, 'at 11:00:03'));
+// Retired spare branches: their access tokens end too, and no retry window.
+$retire2 = substr($src, (int) strpos($src, 'private static function retireOtherBranches'), 3500);
+$check('retireOtherBranches: spare branches get no window', str_contains($retire2, "quoteName('last_used') . ' = NULL'"));
+$check('retireOtherBranches: their access tokens are ended', str_contains($retire2, "quote('access')") && str_contains($retire2, "quoteName('created'), \$created"));
+// Renewals and endings of a connection take the same lock.
+$check('grantRefreshToken: takes the connection lock and reloads the row', str_contains($fn, 'self::lockFamilies([(string) $row->family], 10);') && str_contains($fn, '$row = self::loadToken((int) $row->id) ?? $row;'));
+$check('grantRefreshToken: lock released in finally', (bool) preg_match('/finally \{\s*self::unlockFamilies\(\$lock\);/', $fn));
+$revoke = substr($src, (int) strpos($src, 'private static function revokeWhere'), 2600);
+$check('revokeWhere: takes the connection locks', str_contains($revoke, 'self::lockFamilies($families, 5)') && str_contains($revoke, 'self::unlockFamilies($lock);'));
+$check('revokeWhere: locks only live connections (none crowded out)', str_contains($revoke, '// out of the 100.') && substr_count($revoke, "quoteName('revoked') . ' = 0'") >= 2);
+$check('lockFamilies: fixed order', str_contains($src, 'sort($names);'));
 $check('maskNames: whole words only', D::maskNames('Renewed for "Claude" (al) already; al.', ['al' => 'a***']) === 'Renewed for "Claude" (a***) already; a***.');
 $check('maskNames: no regex or $ surprises', D::maskNames('user $1x signed in', ['$1x' => '$1***']) === 'user $1*** signed in');
 $check('grantRefreshToken: a normal renewal retires other live branches', str_contains($fn, 'self::retireOtherBranches((string) $row->family, $ownHash);'));

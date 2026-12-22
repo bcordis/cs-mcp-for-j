@@ -1512,6 +1512,32 @@ final class OAuthServer
 			return;
 		}
 
+		// One renewal of a connection at a time, and never while the connection
+		// is being ended (revokeWhere() takes the same lock): otherwise a
+		// disconnect could land between a repeated renewal's two checks, and
+		// two repeats would each count the other's fresh pair as proof that
+		// the connection is still alive.
+		$lock = self::lockFamilies([(string) $row->family], 10);
+
+		if ($lock === null) {
+			self::tokenError('invalid_request', 'The server is busy. Try the renewal again in a moment.', 503, 'the connection could not be locked for the renewal within 10 s');
+
+			return;
+		}
+
+		try {
+			// Read again under the lock: a renewal that ran meanwhile may have rotated it.
+			$row = self::loadToken((int) $row->id) ?? $row;
+			self::grantRefreshTokenLocked($client, $row);
+		} finally {
+			self::unlockFamilies($lock);
+		}
+	}
+
+	private static function grantRefreshTokenLocked(object $client, object $row): void
+	{
+		$db = self::db();
+
 		// Already renewed once. The app sending the same renewal again within a
 		// few seconds (two at once, or a retry after a lost answer) is answered
 		// again (RefreshRetry); any other reuse means the token leaked: end the
@@ -1638,23 +1664,23 @@ final class OAuthServer
 	/**
 	 * A retry leaves the family with two live refresh tokens (the first answer
 	 * and the repeat), and the app keeps only one. Once it renews normally with
-	 * one of them, the others are ended as if renewed now: one presented
-	 * within the window is still answered (a parallel worker of the same app),
-	 * one presented later ends the connection like any reuse. Only tokens
-	 * older than the window are touched, so an answer just being written by a
-	 * parallel renewal is left alone. A branch older than twice the window
-	 * can't be a parallel worker's: it gets no window at all (last_used NULL),
-	 * so any later use of it ends the connection.
+	 * one of them, the others are ended with no retry window (last_used
+	 * NULL), so any later use of one ends the connection like any reuse, and
+	 * their access tokens are ended at once (a stolen copy replayed inside
+	 * the window stops at the app's next renewal, not an hour later). Only
+	 * tokens older than the window are touched, so an answer just being
+	 * written by a parallel renewal is left alone.
 	 */
 	private static function retireOtherBranches(string $family, string $ownHash): void
 	{
-		$db     = self::db();
-		$recent = $db->quote(self::sqlDate(-2 * RefreshRetry::GRACE_SECONDS));
-		$db->setQuery(
+		$db = self::db();
+
+		// The spare branches: refresh tokens of this family still live, other
+		// than the one just issued, older than the retry window.
+		$spares = (array) $db->setQuery(
 			$db->getQuery(true)
-				->update($db->quoteName(self::T_TOKENS))
-				->set($db->quoteName('revoked') . ' = 1')
-				->set($db->quoteName('last_used') . ' = CASE WHEN ' . $db->quoteName('created') . ' >= ' . $recent . ' THEN ' . $db->quote(self::sqlDate()) . ' ELSE NULL END')
+				->select($db->quoteName(['id', 'created']))
+				->from($db->quoteName(self::T_TOKENS))
 				->where($db->quoteName('family') . ' = :f')
 				->where($db->quoteName('token_type') . ' = ' . $db->quote('refresh'))
 				->where($db->quoteName('revoked') . ' = 0')
@@ -1662,9 +1688,40 @@ final class OAuthServer
 				->where($db->quoteName('created') . ' < ' . $db->quote(self::sqlDate(-RefreshRetry::GRACE_SECONDS)))
 				->bind(':f', $family)
 				->bind(':own', $ownHash)
+		)->loadAssocList();
+
+		if ($spares === []) {
+			return;
+		}
+
+		// No retry window for them (last_used NULL): any later use of one ends
+		// the connection, like any reuse.
+		$db->setQuery(
+			$db->getQuery(true)
+				->update($db->quoteName(self::T_TOKENS))
+				->set($db->quoteName('revoked') . ' = 1')
+				->set($db->quoteName('last_used') . ' = NULL')
+				->whereIn($db->quoteName('id'), array_map(static fn (array $r): int => (int) $r['id'], $spares))
+				->where($db->quoteName('revoked') . ' = 0')
 		)->execute();
 
 		$ended = (int) $db->getAffectedRows();
+
+		// Their access tokens too (issued in the same second as their refresh
+		// token): a copy of the token used by someone else stops at once,
+		// not when its access token runs out.
+		$created = array_values(array_unique(array_map(static fn (array $r): string => (string) $r['created'], $spares)));
+		$db->setQuery(
+			$db->getQuery(true)
+				->update($db->quoteName(self::T_TOKENS))
+				->set($db->quoteName('revoked') . ' = 1')
+				->where($db->quoteName('family') . ' = :f')
+				->where($db->quoteName('token_type') . ' = ' . $db->quote('access'))
+				->where($db->quoteName('revoked') . ' = 0')
+				->whereIn($db->quoteName('created'), $created, ParameterType::STRING)
+				->bind(':f', $family)
+		)->execute();
+		self::$validated = [];
 
 		if ($ended > 0) {
 			self::log('info', 'oauth.token', 'Ended ' . $ended . ' spare refresh token(s) of this connection left by an earlier repeated renewal; the app renewed with another one.', [
@@ -2034,10 +2091,104 @@ final class OAuthServer
 			$q->where($db->quoteName('created') . ' >= ' . $db->quote($conditions['created_since']));
 		}
 
-		$db->setQuery($q)->execute();
+		// Take the lock of every connection this ends (see grantRefreshToken()),
+		// so a repeated renewal running now finishes first and its fresh pair
+		// is ended too, or starts after and finds the connection ended. Ending
+		// a connection never waits long or fails over this: without the lock
+		// it goes ahead.
+		if (isset($conditions['family'])) {
+			$families = [(string) $conditions['family']];
+		} else {
+			$fq = clone $q;
+			$fq->clear()
+				->select('DISTINCT ' . $db->quoteName('family'))
+				->from($db->quoteName(self::T_TOKENS))
+				->where($db->quoteName('token_type') . ' = ' . $db->quote('refresh'))
+				// Only connections still alive: a renewal under way always has a
+				// live refresh token in its family (the one presented, or the
+				// answer it is repeating), and old ended ones must not crowd it
+				// out of the 100.
+				->where($db->quoteName('revoked') . ' = 0')
+				->where($db->quoteName('expires') . ' > ' . $db->quote(self::sqlDate()));
+
+			if (isset($conditions['client_id'])) {
+				$fq->where($db->quoteName('client_id') . ' = ' . $db->quote($conditions['client_id']));
+			}
+
+			if (isset($conditions['user_id'])) {
+				$fq->where($db->quoteName('user_id') . ' = ' . (int) $conditions['user_id']);
+			}
+
+			try {
+				$families = array_map('strval', (array) $db->setQuery($fq, 0, 100)->loadColumn());
+			} catch (\Throwable $e) {
+				$families = [];
+			}
+		}
+
+		$lock = $families !== [] ? self::lockFamilies($families, 5) : null;
+
+		try {
+			$db->setQuery($q)->execute();
+			$count = (int) $db->getAffectedRows();
+		} finally {
+			if ($lock !== null) {
+				self::unlockFamilies($lock);
+			}
+		}
+
 		self::$validated = [];
 
-		return (int) $db->getAffectedRows();
+		return $count;
+	}
+
+	/**
+	 * Take a database lock (GET_LOCK) per connection (token family), in a
+	 * fixed order so two callers can't wait on each other. Taken again by the
+	 * same request it just counts up. Null when one couldn't be taken within
+	 * $timeout seconds; then none is held.
+	 *
+	 * @param  string[] $families
+	 * @return string[]|null The lock names held.
+	 */
+	private static function lockFamilies(array $families, int $timeout): ?array
+	{
+		$db    = self::db();
+		$names = array_values(array_unique(array_map(static fn (string $f): string => 'csmcpforj_oauth_' . sha1($f), $families)));
+		sort($names);
+		$held  = [];
+
+		foreach ($names as $name) {
+			try {
+				$ok = (int) $db->setQuery('SELECT GET_LOCK(' . $db->quote($name) . ', ' . max(0, $timeout) . ')')->loadResult();
+			} catch (\Throwable $e) {
+				$ok = 0;
+			}
+
+			if ($ok !== 1) {
+				self::unlockFamilies($held);
+
+				return null;
+			}
+
+			$held[] = $name;
+		}
+
+		return $held;
+	}
+
+	/** @param string[] $names */
+	private static function unlockFamilies(array $names): void
+	{
+		$db = self::db();
+
+		foreach (array_reverse($names) as $name) {
+			try {
+				$db->setQuery('SELECT RELEASE_LOCK(' . $db->quote($name) . ')')->loadResult();
+			} catch (\Throwable $e) {
+				// Released anyway when the database connection closes.
+			}
+		}
 	}
 
 	private static function purgeExpired(): void

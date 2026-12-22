@@ -901,13 +901,30 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
+		// Runs before Joomla signs the token in, so there is no user yet, and
+		// anyone can send this. Logged only for a request that carries a
+		// credential, and at most once a minute, so it can't be used to fill
+		// the log and push older lines out.
+		$server     = $input->server;
+		$credential = (string) $server->get('HTTP_X_JOOMLA_TOKEN', '', 'string') !== ''
+			|| (string) $server->get('HTTP_AUTHORIZATION', '', 'string') !== ''
+			|| (string) $server->get('REDIRECT_HTTP_AUTHORIZATION', '', 'string') !== '';
+
 		try {
-			// Runs before Joomla signs the token in, so there is no user yet.
-			ActivityLog::warning('mcp', 'protections.api_refused', 'A request through Joomla\'s web services API (from '
-				. (string) $input->server->get('REMOTE_ADDR', '', 'string')
-				. ') tried to change MCP for J\'s permissions; it was refused. Permissions are changed in the Joomla administrator only.', [
-				'user_id' => 0,
-			]);
+			$db     = $this->getDatabase();
+			$recent = $credential ? (int) $db->setQuery(
+				$db->getQuery(true)
+					->select('COUNT(*)')
+					->from($db->quoteName(ActivityLog::TABLE))
+					->where($db->quoteName('event') . ' = ' . $db->quote('protections.api_refused'))
+					->where($db->quoteName('created') . ' >= ' . $db->quote(gmdate('Y-m-d H:i:s', time() - 60)))
+			)->loadResult() : 1;
+
+			if ($recent === 0) {
+				ActivityLog::warning('mcp', 'protections.api_refused', 'A request through Joomla\'s web services API tried to change MCP for J\'s permissions; it was refused (further attempts in the next minute are not logged). Permissions are changed in the Joomla administrator only.', [
+					'user_id' => 0,
+				]);
+			}
 		} catch (\Throwable $e) {
 		}
 
@@ -957,9 +974,12 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 		$app = $this->getApplication();
 
 		if ($app !== null && $app->isClient('api') && class_exists(ApiSaveGuard::class) && ApiSaveGuard::isGuarded($table)) {
+			// The restricted timer's own keys are set by its guard above, in this
+			// save. The account-link (pro_*) values are kept as stored here too,
+			// so they don't depend on ProParamsGuard below not failing.
 			$attempted = ApiSaveGuard::protectTable(
 				$table,
-				static fn (string $key): bool => ProParamsGuard::isManagedKey($key) || RestrictedTimer::isManagedKey($key)
+				static fn (string $key): bool => RestrictedTimer::isManagedKey($key)
 			);
 
 			if ($attempted !== []) {
