@@ -305,10 +305,20 @@ final class HtmlView extends BaseHtmlView
 		// still fail later (2.9.0 test builds failed every token exchange and
 		// the Dashboard said Ready), so surface recent OAuth problems here.
 		if ($this->oauthEnabled) {
+			// Like the Logs screen, only the viewer's own rows unless they have
+			// core.admin on MCP for J (LogsModel::ownerScope()).
+			$logScope = \Cybersalt\Component\Csmcpforj\Administrator\Model\LogsModel::ownerScope($viewer);
+
 			try {
-				$db = \Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
+				$db    = \Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
+				$query = $db->getQuery(true);
+
+				if ($logScope !== null) {
+					$query->where($db->quoteName('user_id') . ' = ' . (int) $logScope);
+				}
+
 				$this->oauthProblems24h = (int) $db->setQuery(
-					$db->getQuery(true)
+					$query
 						->select('COUNT(*)')
 						->from($db->quoteName(\Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog::TABLE))
 						->whereIn($db->quoteName('source'), ['oauth', 'auth'], \Joomla\Database\ParameterType::STRING)
@@ -321,7 +331,7 @@ final class HtmlView extends BaseHtmlView
 
 			$this->oauthProblemsUrl = \Joomla\CMS\Router\Route::_('index.php?option=com_csmcpforj&view=logs&filter[status]=problems&filter[since]=24h', false);
 
-			$this->oauthUnclaimed        = OAuthDiagnostics::unclaimedAuthorizations();
+			$this->oauthUnclaimed        = OAuthDiagnostics::unclaimedAuthorizations(7, $logScope);
 			$this->oauthUnclaimedLogsUrl = Route::_('index.php?option=com_csmcpforj&view=logs&filter[source]=oauth&filter[since]=7d', false);
 		} else {
 			// An agency user lost hours to claude.ai's "cannot register" while

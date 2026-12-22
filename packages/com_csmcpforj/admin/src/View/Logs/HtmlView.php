@@ -54,7 +54,7 @@ final class HtmlView extends BaseHtmlView
 			$this->pagination = $model->getPagination();
 			$this->stats      = $model->getStats();
 
-			$this->unclaimed  = OAuthDiagnostics::unclaimedAuthorizations();
+			$this->unclaimed  = OAuthDiagnostics::unclaimedAuthorizations(7, $model->viewerScope());
 		}
 
 		$this->state         = $model->getState();
@@ -93,10 +93,13 @@ final class HtmlView extends BaseHtmlView
 					->message('JGLOBAL_CONFIRM_DELETE')
 					->listCheck(true);
 
-				$toolbar->popupButton('clear-all', 'COM_CSMCPFORJ_LOGS_BTN_CLEAR_ALL')
-					->icon('icon-trash')
-					->selector('csmcpforjClearLogModal')
-					->listCheck(false);
+				// Clear All removes everyone's rows (LogsController::purge()).
+				if ($user->authorise('core.admin', 'com_csmcpforj')) {
+					$toolbar->popupButton('clear-all', 'COM_CSMCPFORJ_LOGS_BTN_CLEAR_ALL')
+						->icon('icon-trash')
+						->selector('csmcpforjClearLogModal')
+						->listCheck(false);
+				}
 			}
 		}
 

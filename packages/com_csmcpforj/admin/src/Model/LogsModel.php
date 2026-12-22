@@ -57,8 +57,55 @@ final class LogsModel extends ListModel
 	}
 
 	/**
+	 * Whose rows the given user may read: null for every row (core.admin on
+	 * MCP for J, as for Diagnostics), else their own user id, or -1 (no row)
+	 * for nobody signed in.
+	 *
+	 * The log holds every user's tool arguments, IP addresses and browser
+	 * strings, and Joomla gives every Administrator core.manage, so the Logs
+	 * screen alone must not show one admin what another did.
+	 */
+	public static function ownerScope(?object $user): ?int
+	{
+		if ($user === null || !empty($user->guest) || (int) ($user->id ?? 0) <= 0) {
+			return -1;
+		}
+
+		if (method_exists($user, 'authorise') && $user->authorise('core.admin', 'com_csmcpforj')) {
+			return null;
+		}
+
+		return (int) $user->id;
+	}
+
+	/** ownerScope() for the signed-in user. */
+	public function viewerScope(): ?int
+	{
+		try {
+			$user = \Joomla\CMS\Factory::getApplication()->getIdentity();
+		} catch (\Throwable $e) {
+			$user = null;
+		}
+
+		return self::ownerScope($user);
+	}
+
+	/** Narrow a query on the log table (aliased or not) to the viewer's own rows. */
+	private function applyScope(QueryInterface $query, string $column = 'a.user_id'): QueryInterface
+	{
+		$scope = $this->viewerScope();
+
+		if ($scope !== null) {
+			$query->where($this->getDatabase()->quoteName($column) . ' = ' . (int) $scope);
+		}
+
+		return $query;
+	}
+
+	/**
 	 * Whole-table counts for the stats bar (not narrowed by the active
 	 * filters, so "3 errors" stays visible while looking at the last hour).
+	 * Only the viewer's own rows, unless they may see every row.
 	 */
 	public function getStats(): array
 	{
@@ -68,7 +115,7 @@ final class LogsModel extends ListModel
 
 		try {
 			$row = $db->setQuery(
-				$db->getQuery(true)
+				$this->applyScope($db->getQuery(true), 'user_id')
 					->select([
 						'COUNT(*) AS total',
 						'SUM(CASE WHEN ' . $db->quoteName('created') . ' >= ' . $db->quote($cutoff) . ' THEN 1 ELSE 0 END) AS last24h',
@@ -205,8 +252,9 @@ final class LogsModel extends ListModel
 		return implode(',', array_map(static function (string $f): string {
 			$f = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $f) ?? '';
 
-			// Spreadsheet formula injection: a cell starting with = + - @ runs.
-			if ($f !== '' && strpbrk($f[0], '=+-@') !== false) {
+			// Spreadsheet formula injection: a cell starting with = + - @ runs,
+			// and so can one starting with a tab or carriage return.
+			if ($f !== '' && strpbrk($f[0], "=+-@\t\r") !== false) {
 				$f = "'" . $f;
 			}
 
@@ -214,14 +262,17 @@ final class LogsModel extends ListModel
 		}, $fields));
 	}
 
+	/** Every read of the log (list, dump, CSV, support report) starts here, so all are scoped. */
 	private function baseQuery(): QueryInterface
 	{
 		$db = $this->getDatabase();
 
-		return $db->getQuery(true)
-			->select([$db->quoteName('a') . '.*', $db->quoteName('u.username'), $db->quoteName('u.name', 'user_name')])
-			->from($db->quoteName(ActivityLog::TABLE, 'a'))
-			->join('LEFT', $db->quoteName('#__users', 'u') . ' ON ' . $db->quoteName('u.id') . ' = ' . $db->quoteName('a.user_id'));
+		return $this->applyScope(
+			$db->getQuery(true)
+				->select([$db->quoteName('a') . '.*', $db->quoteName('u.username'), $db->quoteName('u.name', 'user_name')])
+				->from($db->quoteName(ActivityLog::TABLE, 'a'))
+				->join('LEFT', $db->quoteName('#__users', 'u') . ' ON ' . $db->quoteName('u.id') . ' = ' . $db->quoteName('a.user_id'))
+		);
 	}
 
 	protected function getListQuery(): QueryInterface

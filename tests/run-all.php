@@ -29,6 +29,7 @@ $tests = [
 	'api-token-visibility-test.php',
 	'catalog-trust-test.php',
 	'protected-options-test.php',
+	'logs-own-rows-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

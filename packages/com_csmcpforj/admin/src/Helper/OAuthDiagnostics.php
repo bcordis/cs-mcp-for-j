@@ -54,14 +54,23 @@ final class OAuthDiagnostics
 	 * request followed. Only the newest one per app counts, so the warning
 	 * goes away once the app connects.
 	 *
+	 * $userId: null for every user's sign-ins, else only that user's
+	 * (LogsModel::ownerScope()).
+	 *
 	 * @return object[] log rows: id, created (UTC), client_id, subject (app name), user_id, username
 	 */
-	public static function unclaimedAuthorizations(int $days = 7): array
+	public static function unclaimedAuthorizations(int $days = 7, ?int $userId = null): array
 	{
 		try {
-			$db   = Factory::getContainer()->get(DatabaseInterface::class);
+			$db    = Factory::getContainer()->get(DatabaseInterface::class);
+			$query = $db->getQuery(true);
+
+			if ($userId !== null) {
+				$query->where($db->quoteName('a.user_id') . ' = ' . (int) $userId);
+			}
+
 			$rows = $db->setQuery(
-				$db->getQuery(true)
+				$query
 					->select($db->quoteName(['a.id', 'a.created', 'a.client_id', 'a.subject', 'a.user_id', 'u.username']))
 					->from($db->quoteName(ActivityLog::TABLE, 'a'))
 					->join('LEFT', $db->quoteName('#__users', 'u') . ' ON ' . $db->quoteName('u.id') . ' = ' . $db->quoteName('a.user_id'))

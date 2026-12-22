@@ -12,6 +12,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\Controller;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
+use Cybersalt\Component\Csmcpforj\Administrator\Model\LogsModel;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
@@ -21,7 +22,9 @@ use Joomla\Database\ParameterType;
 
 /**
  * Logs toolbar actions: Dump (plain text), Download CSV, Delete selected,
- * Clear All. Dump and CSV export the rows matching the current filters.
+ * Clear All. Dump and CSV export the rows matching the current filters, and
+ * like the list only the user's own rows unless they have core.admin on
+ * MCP for J (LogsModel::ownerScope()).
  */
 final class LogsController extends BaseController
 {
@@ -88,21 +91,29 @@ final class LogsController extends BaseController
 			return;
 		}
 
-		$db = Factory::getContainer()->get(DatabaseInterface::class);
-		$db->setQuery(
-			$db->getQuery(true)
-				->delete($db->quoteName(ActivityLog::TABLE))
-				->whereIn($db->quoteName('id'), $ids, ParameterType::INTEGER)
-		)->execute();
+		$db    = Factory::getContainer()->get(DatabaseInterface::class);
+		$query = $db->getQuery(true)
+			->delete($db->quoteName(ActivityLog::TABLE))
+			->whereIn($db->quoteName('id'), $ids, ParameterType::INTEGER);
 
-		$this->setRedirect(Route::_(self::VIEW_URL, false), Text::plural('COM_CSMCPFORJ_LOGS_N_DELETED', count($ids)));
+		// Someone who may only see their own rows may only delete those.
+		$scope = LogsModel::ownerScope(Factory::getApplication()->getIdentity());
+
+		if ($scope !== null) {
+			$query->where($db->quoteName('user_id') . ' = ' . (int) $scope);
+		}
+
+		$db->setQuery($query)->execute();
+
+		$this->setRedirect(Route::_(self::VIEW_URL, false), Text::plural('COM_CSMCPFORJ_LOGS_N_DELETED', (int) $db->getAffectedRows()));
 	}
 
+	/** Clear All empties the whole log, everyone's rows: core.admin only. */
 	public function purge(): void
 	{
 		$this->checkToken();
 
-		if (!$this->allowed('core.delete')) {
+		if (!$this->allowed('core.delete') || !$this->allowed('core.admin')) {
 			return;
 		}
 
