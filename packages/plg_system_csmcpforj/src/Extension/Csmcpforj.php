@@ -14,6 +14,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Extension;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\PermissionHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\ProActivationHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\ProParamsGuard;
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\ProtectedOptionsGuard;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\AuthHeaderCheck;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\PasswordChange;
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
@@ -980,18 +981,26 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 		if ($app !== null && ($app->isClient('site') || $app->isClient('administrator')) && isset($_GET[TokenOnPasswordChange::QUERY_KEY])) {
 			TokenOnPasswordChange::handle($app, $this->getDatabase());
 		}
+
+		try {
+			$this->guardPermissionsPost();
+		} catch (\Throwable $e) {
+			// Never break routing over this.
+		}
 	}
 
 	/**
 	 * Saving MCP for J's Options (or set_component_params, or Joomla's
 	 * com_config API) must not change the account-link values: they are
 	 * written by the Dashboard's Link account flow only. See ProParamsGuard.
+	 * Nor may anyone but a Super User change the protections: see
+	 * guardProtectionKeys().
 	 */
 	public function onExtensionBeforeSave($event): void
 	{
 		$table = method_exists($event, 'getItem') ? $event->getItem() : $event->getArgument('1');
 
-		if (!\is_object($table) || !class_exists(ProParamsGuard::class)) {
+		if (!\is_object($table)) {
 			return;
 		}
 
@@ -1042,20 +1051,105 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			}
 		}
 
+		$user = $this->getApplication()?->getIdentity();
+
 		try {
-			$changed = ProParamsGuard::protectTable($table);
+			$changed = class_exists(ProParamsGuard::class) ? ProParamsGuard::protectTable($table) : [];
 		} catch (\Throwable $e) {
 			// Never let this stop an extension save; the values just aren't re-applied.
-			return;
+			$changed = [];
 		}
 
 		if ($changed !== []) {
-			$user = $this->getApplication()?->getIdentity();
-
 			ActivityLog::warning('auth', 'auth.pro_values_kept', 'An Options save tried to change the account-link values (' . implode(', ', $changed) . '); the stored values were kept. Use the Dashboard to link or disconnect the account.', [
 				'user_id' => $user ? (int) $user->id : 0,
 			]);
 		}
+
+		$this->guardProtectionKeys($table, $user);
+	}
+
+	/**
+	 * The protections (restricted switches, read-only mode, tool limits,
+	 * OAuth, logging, ...) stay as stored unless a Super User saves. Every
+	 * change to them is logged with the old and new value. See
+	 * ProtectedOptionsGuard.
+	 */
+	private function guardProtectionKeys(object $table, ?object $user): void
+	{
+		if (!class_exists(ProtectedOptionsGuard::class)) {
+			return;
+		}
+
+		$isSuper = $user !== null && empty($user->guest) && $user->authorise('core.admin');
+
+		try {
+			$result = ProtectedOptionsGuard::protectTable($table, $isSuper);
+		} catch (\Throwable $e) {
+			if ($isSuper) {
+				// Never let this stop a Super User's save.
+				return;
+			}
+
+			// Without the guard a delegated save could switch protections off.
+			throw new \RuntimeException('MCP for J could not check this Options save, so nothing was saved. Ask a Super User.', 0, $e);
+		}
+
+		$who = $user !== null && empty($user->guest) ? (string) $user->username . ' (id ' . (int) $user->id . ')' : 'an unknown user';
+
+		if ($result['kept'] !== []) {
+			ActivityLog::warning('auth', 'auth.protection_kept', 'An Options save by ' . $who . ', who is not a Super User, tried to change protection settings; the stored values were kept: ' . ProtectedOptionsGuard::describe($result['kept']), [
+				'user_id' => $user ? (int) $user->id : 0,
+				'details' => ['kept' => array_keys($result['kept'])],
+			]);
+		}
+
+		if ($result['changed'] !== []) {
+			ActivityLog::warning('auth', 'auth.protection_changed', $who . ' changed protection settings: ' . ProtectedOptionsGuard::describe($result['changed']), [
+				'user_id' => $user ? (int) $user->id : 0,
+				'details' => ['changed' => array_keys($result['changed'])],
+			]);
+		}
+	}
+
+	/**
+	 * com_config stores the Permissions tab (asset rules) BEFORE
+	 * onExtensionBeforeSave, so the guard above can't keep them. Drop the
+	 * posted rules from the request instead, when someone who is not a Super
+	 * User saves MCP for J's Options in the administrator.
+	 */
+	private function guardPermissionsPost(): void
+	{
+		$app = $this->getApplication();
+
+		if ($app === null || !$app->isClient('administrator')
+			|| $app->input->getCmd('option') !== 'com_config'
+			|| $app->input->getCmd('component') !== ProtectedOptionsGuard::COMPONENT
+			|| !\in_array($app->input->getCmd('task'), ['component.apply', 'component.save'], true)) {
+			return;
+		}
+
+		$user = $app->getIdentity();
+
+		if ($user !== null && empty($user->guest) && $user->authorise('core.admin')) {
+			return;
+		}
+
+		$jform = $app->input->get('jform', [], 'array');
+
+		// Joomla's own controller looks in both places.
+		if (!isset($jform['rules']) && !isset($jform['params']['rules'])) {
+			return;
+		}
+
+		unset($jform['rules'], $jform['params']['rules']);
+		$app->input->set('jform', $jform);
+		$app->input->post->set('jform', $jform);
+
+		ActivityLog::warning('auth', 'auth.protection_kept', 'An Options save by ' . ($user ? (string) $user->username . ' (id ' . (int) $user->id . ')' : 'an unknown user') . ', who is not a Super User, posted MCP for J\'s Permissions; they were left unchanged.', [
+			'user_id' => $user ? (int) $user->id : 0,
+			'details' => ['kept' => ['rules']],
+		]);
 	}
 
 	public function onExtensionAfterSave($event): void
