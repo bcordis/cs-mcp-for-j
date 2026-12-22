@@ -59,6 +59,9 @@ final class PrivilegeGuard
 	/** com_users options that name the group new or guest users get. */
 	public const USER_GROUP_OPTIONS = ['new_usertype' => 2, 'guest_usergroup' => 1];
 
+	/** com_users two-factor options (lower-case) that are not changed through MCP. */
+	public const USERS_MFA_OPTIONS = ['forcemfausergroups', 'nevermfausergroups', 'mfaonsilent', 'silentresponses', 'mfatrycount', 'mfatrytime'];
+
 	/** Plugin folders whose plugins are never switched off through MCP. */
 	public const KEEP_ON_FOLDERS = [
 		'authentication'  => 'it is a sign-in plugin',
@@ -160,7 +163,8 @@ final class PrivilegeGuard
 	/**
 	 * Why a com_users options patch is refused, or null. A patch may not make
 	 * new users or guests members of an admin group, nor switch on
-	 * registration while new users would join one.
+	 * registration while new users would join one, nor change who must or
+	 * need not use two-factor authentication, or how it can be skipped or retried.
 	 *
 	 * @param array<string, mixed>   $stored         the options as saved now
 	 * @param array<string, mixed>   $patch          what the caller sends; null removes a key
@@ -168,6 +172,13 @@ final class PrivilegeGuard
 	 */
 	public static function userOptionsRefusal(array $stored, array $patch, callable $isAdminGroup): ?string
 	{
+		foreach (array_keys($patch) as $key) {
+			if (in_array(strtolower((string) $key), self::USERS_MFA_OPTIONS, true)) {
+				return 'Refused: com_users option ' . $key . ' decides who must use two-factor authentication or how it can be '
+					. 'skipped, so it is not changed through MCP.' . self::ADMIN_HINT;
+			}
+		}
+
 		$after = $stored;
 
 		foreach ($patch as $key => $value) {

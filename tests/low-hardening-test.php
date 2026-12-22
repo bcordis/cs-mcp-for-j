@@ -286,6 +286,13 @@ foreach (["readScope(\$actor, 'com_contact')", "'com_contact.contact.'", "(int) 
 check(str_contains(src($tools . 'Fields/GetFieldValuesTool.php'), '!$this->contactIdReadable($actor, $itemId)'), 'get_custom_field_values checks contacts');
 check(str_contains(src($tools . 'SchemaOrg/GetArticleSchemaTool.php'), "\$context === 'com_contact.contact' && !\$this->contactIdReadable(\$actor, \$itemId)"), 'get_article_schema checks contacts');
 
+// com_users: two-factor enforcement options are not changed through MCP.
+$noAdmin = static fn (int $g): bool => false;
+foreach (['forceMFAUserGroups' => [8], 'neverMFAUserGroups' => [2], 'mfaonsilent' => 1, 'silentresponses' => 'cookie', 'mfatrycount' => 99, 'mfatrytime' => 0] as $k => $v) {
+	check(is_string($pg::userOptionsRefusal([], [$k => $v], $noAdmin)), "com_users $k refused");
+}
+check($pg::userOptionsRefusal(['new_usertype' => 2], ['useractivation' => 1, 'mfaredirectonlogin' => 1, 'new_usertype' => 2], $noAdmin) === null, 'com_users ordinary options pass');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
