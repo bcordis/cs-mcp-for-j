@@ -118,10 +118,19 @@ final class CreateModuleTool extends AbstractTool
 			return ToolResult::error('com_modules rejected the module: ' . ($result['error'] ?: 'unknown error'));
 		}
 
+		// The title as saved (the form filter may have cleaned it), not as sent.
+		$db    = $this->db;
+		$saved = $db->setQuery(
+			$db->getQuery(true)
+				->select($db->quoteName('title'))
+				->from($db->quoteName('#__modules'))
+				->where($db->quoteName('id') . ' = ' . (int) $result['id'])
+		)->loadResult();
+
 		$response = [
 			'ok'       => true,
 			'id'       => $result['id'],
-			'title'    => $data['title'],
+			'title'    => $saved !== null ? (string) $saved : $data['title'],
 			'module'   => $data['module'],
 			'position' => $data['position'],
 			'edit_url' => 'index.php?option=com_modules&task=module.edit&id=' . $result['id'],

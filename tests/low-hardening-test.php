@@ -165,6 +165,11 @@ check(str_contains($h, "\$message === [] || count(\$message) > self::MAX_BATCH")
 $s = src($admin . 'OAuth/OAuthServer.php');
 check((bool) preg_match('/try \{\s*self::\$validated\[\$token\] = self::doValidate\(\$token\);\s*\} catch \(\\\\Throwable \$e\) \{\s*self::\$rejections\[[^\]]+\] = [^;]+;\s*self::\$validated\[\$token\] = null;/', $s), 'validateAccessToken catches failures and rejects');
 
+// create_module answers with the title as saved.
+$s = src($tools . 'Modules/CreateModuleTool.php');
+check(str_contains($s, "'title'    => \$saved !== null ? (string) \$saved : \$data['title'],"), 'create_module returns the saved title');
+check(strpos($s, "->from(\$db->quoteName('#__modules'))") > strpos($s, '$this->saveAdminModel('), 'create_module reads the title after the save');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
