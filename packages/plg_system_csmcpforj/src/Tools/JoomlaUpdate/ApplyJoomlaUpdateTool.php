@@ -14,6 +14,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\JoomlaUpdate;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ErrorText;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Installer\InstallerHelper;
@@ -73,7 +74,9 @@ final class ApplyJoomlaUpdateTool extends AbstractTool
 			. 'Only the second call reports ok/done=true, after the new version is confirmed on '
 			. 'disk and in the database. '
 			. 'For Joomla 5 → 6 major upgrades or sites with extension compat warnings, prefer '
-			. 'the web UI.';
+			. 'the web UI. Restricted: works only while "Install extensions" is switched on under '
+			. 'MCP for J → Options → Restricted tools, and only from Joomla\'s official update source '
+			. '(refused when Joomla Update is set to a custom URL).';
 	}
 
 	public function getInputSchema(): array
@@ -96,6 +99,10 @@ final class ApplyJoomlaUpdateTool extends AbstractTool
 	}
 
 	public function getRequiredPermission(): string { return 'write'; }
+
+	// Installing a core package runs its code like any extension install, so
+	// it sits behind the same "Install extensions" switch (security review).
+	public function requiresPrivilege(): ?string { return 'install'; }
 
 	/**
 	 * Force destructiveHint regardless of name auto-classification — apply_*
@@ -145,6 +152,21 @@ final class ApplyJoomlaUpdateTool extends AbstractTool
 
 		if ($onDisk !== null && $inDb !== null && version_compare($onDisk, $inDb, '>')) {
 			return $this->finish($onDisk, $inDb, $targetVersion);
+		}
+
+		/*
+		 * A custom update source can point anywhere, and an .xml source is
+		 * not signed, so whatever package it lists would be installed as
+		 * Joomla itself. Over MCP only the official source; a person who
+		 * really uses a custom source updates in the Joomla admin.
+		 */
+		if (self::usesCustomSource((string) ComponentHelper::getParams('com_joomlaupdate')->get('updatesource', 'default'))) {
+			return ToolResult::error(
+				'Refused: Joomla Update is set to a custom update source on this site, and apply_joomla_update '
+				. 'only installs from Joomla\'s official source. Tell the user: to update over MCP, a Super User '
+				. 'sets System → Update: Joomla → Options → Update Source back to "Default"; otherwise update in '
+				. 'the Joomla admin.'
+			);
 		}
 
 		$model = $this->getModel('com_joomlaupdate', 'Update');
@@ -733,5 +755,15 @@ final class ApplyJoomlaUpdateTool extends AbstractTool
 		$version = (new Registry($cache))->get('version');
 
 		return \is_string($version) && $version !== '' ? $version : null;
+	}
+
+	/**
+	 * True for Joomla Update's "Custom URL" source. Every other value
+	 * (default, next, testing and the older lts / sts / nochange) makes
+	 * Joomla use its official, signed update repository.
+	 */
+	public static function usesCustomSource(string $updateSource): bool
+	{
+		return strtolower(trim($updateSource)) === 'custom';
 	}
 }

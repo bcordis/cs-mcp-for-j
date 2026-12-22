@@ -25,6 +25,7 @@ $tests = [
 	'mcp-endpoint-path-test.php',
 	'form-filter-test.php',
 	'core-acl-test.php',
+	'install-privilege-guard.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

@@ -70,7 +70,7 @@ The Joomla user who owns the token (or who signed in) is the actor on every tool
 
 **Tool access** (Options → Tool access) limits the members of a user group to the tool areas you pick (for example Articles and Media for news editors), optionally read-only. A user is limited as soon as one of their groups has a rule; Super Users never are.
 
-**Restricted tools** (Options → Restricted tools, since 2.17.0). Tools that can do lasting damage (installing and uninstalling extensions, changing update sites, changing Global Configuration, sending mass mail; one switch each) work only while a Super User has switched them on there, for accounts that may use restricted tools (Super Users, or groups given **Use restricted tools** under Permissions). An AI app can't switch them on: they are not on the short allowlist `set_mcp_for_j_options` may change, and the permission tools refuse that permission. Every use is logged.
+**Restricted tools** (Options → Restricted tools, since 2.17.0). Tools that can do lasting damage (installing and uninstalling extensions, including language packs and Joomla core updates, changing update sites, changing Global Configuration, sending mass mail; one switch each) work only while a Super User has switched them on there, for accounts that may use restricted tools (Super Users, or groups given **Use restricted tools** under Permissions). An AI app can't switch them on: they are not on the short allowlist `set_mcp_for_j_options` may change, and the permission tools refuse that permission. Every use is logged.
 
 **Restricted tools switch themselves off** (since 2.19.0). Each switch switches itself off after the time set under Options → Restricted tools → **Switch off automatically after (minutes)** (default 60 = 1 hour; 0 = never), and its tools are refused from then on. Saving the Options again doesn't restart a switch's clock. Tick a switch under **Switches that stay on** if your site needs it on all the time (Send mass mail for scheduled AcyMailing campaigns, say). The Options screen and the Dashboard show which switches are on, since when, by whom and when each switches itself off. Switching one on, the automatic switch-off and any change to these settings are logged, and the Super Users who receive system emails get an email when a switch goes on (Options → Restricted tools → **Email Super Users when a switch goes on**, default on). A switch that was already on when you update starts its clock at the first page load after the update. The switches and these settings are changed on the Options screen only; saves through Joomla's web services API keep them as stored.
 
@@ -399,7 +399,7 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 | `uninstall_extension` | write (Super User, restricted) | Uninstall extensions as Extensions → Manage does, several in a safe order. Only while switched on under Options → Restricted tools, and only with confirm: true. |
 | `list_extensions` | read | List installed extensions of any type (component, plugin, module, template, library, package, language, file). |
 | `list_plugins` | read | List installed plugins, optionally filtered by group (system, content, authentication, etc.) and enabled state. |
-| `set_component_params` | write (Super User) | Change a component's Options; only the keys you pass change. Permissions, Global Configuration (see `set_global_configuration`) and MCP for J's own options are refused. |
+| `set_component_params` | write (Super User) | Change a component's Options; only the keys you pass change. Permissions, Global Configuration (see `set_global_configuration`), MCP for J's own options and Joomla Update's update source are refused. |
 | `set_extension_enabled` | write (Super User) | Enable or disable an installed extension by extension_id. |
 | `set_plugin_params` | write (Super User) | Modify a Joomla plugin's params (its Options screen settings). |
 | `discover_extensions` | write | Extensions → Discover: extensions whose files are on the server but aren't installed; refresh: true scans again. |
@@ -463,7 +463,7 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 | `list_languages` | read | List installed languages (the language packs in #__extensions). |
 | `delete_content_language` | write | Delete content languages (not the default). |
 | `delete_language_overrides` | write | Remove language overrides. |
-| `install_language_pack` | write (Super User) | Install or update an accredited language pack from Joomla's language update site. |
+| `install_language_pack` | write (Super User, restricted) | Install or update an accredited language pack from Joomla's language update site. Only while "Install extensions" is switched on. |
 | `list_language_overrides` | read | The texts one language overrides, for the site or the administrator. |
 | `list_language_packs` | read | The accredited language packs for this Joomla version, and which are installed. |
 | `save_content_language` | write | Create or change a content language (tag, URL code, flag, site name). |
@@ -502,7 +502,7 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 
 | Tool | Access | What it does |
 |---|---|---|
-| `apply_joomla_update` | write (Super User) | Apply the currently-available Joomla core update: download the package, extract it, and run the upgrade in sequence. |
+| `apply_joomla_update` | write (Super User, restricted) | Apply the currently-available Joomla core update: download the package, extract it, and run the upgrade in sequence. Only while "Install extensions" is switched on, and only from Joomla's official update source (refused while Joomla Update uses a custom URL). |
 | `check_database_schema` | read (Extensions: Manage) | The check on System → Maintenance: Database: schema versions, manifest versions and table-structure problems per extension, Joomla CMS first. |
 | `check_joomla_update` | read | Check whether a Joomla core update is available. |
 | `fix_database_schema` | write (Super User) | The Fix button on System → Maintenance: Database, with `confirm=true`; returns the check before and after. |

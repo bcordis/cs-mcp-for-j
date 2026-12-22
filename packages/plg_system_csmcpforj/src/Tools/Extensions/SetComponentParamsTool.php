@@ -47,6 +47,10 @@ use Joomla\CMS\User\User;
  *   own row only carries the Text Filters, a security setting kept admin-only.
  * - com_csmcpforj is refused: MCP for J should not change its own
  *   settings (read-only mode, OAuth, the Pro activation values) over MCP.
+ * - com_joomlaupdate's updatesource and customurl are refused (the rest of
+ *   its options are not): a custom source could list any package for
+ *   apply_joomla_update to install as Joomla, and an .xml source is not
+ *   signed.
  */
 final class SetComponentParamsTool extends AbstractTool
 {
@@ -57,6 +61,26 @@ final class SetComponentParamsTool extends AbstractTool
 		'com_config'    => 'Global Configuration lives in configuration.php, not here: use set_global_configuration (restricted; a Super User switches it on in MCP for J > Options > Restricted tools). com_config\'s own row holds only the Text Filters, which stay admin-only.',
 		'com_csmcpforj' => 'MCP for J does not change its own settings over MCP (read-only mode, OAuth sign-in and the Pro activation values live there). Change them in Components > MCP for J > Options. A few harmless ones (tool list size, image handling, catalog cache) can be changed with set_mcp_for_j_options.',
 	];
+
+	/**
+	 * Single options this tool will not write, by component. Joomla Update's
+	 * source decides where the core package comes from: a custom URL could
+	 * hand apply_joomla_update any package to install as Joomla itself.
+	 */
+	public const REFUSED_OPTIONS = [
+		'com_joomlaupdate' => ['updatesource', 'customurl'],
+	];
+
+	/** The refused option names in $patch (any case), or [] when none is. */
+	public static function refusedOptions(string $component, array $patch): array
+	{
+		$refused = self::REFUSED_OPTIONS[$component] ?? [];
+
+		return array_values(array_filter(
+			array_map('strval', array_keys($patch)),
+			static fn (string $key): bool => in_array(strtolower(trim($key)), $refused, true)
+		));
+	}
 
 	public function getName(): string { return 'set_component_params'; }
 
@@ -70,7 +94,7 @@ final class SetComponentParamsTool extends AbstractTool
 			. 'get_component_params first to see the option names, choices and current values. '
 			. 'Permissions cannot be changed here (use set_component_permission). Global '
 			. 'Configuration is not a component option and cannot be changed with this tool, and '
-			. 'neither can MCP for J\'s own options. Super Users only.';
+			. 'neither can MCP for J\'s own options or Joomla Update\'s update source. Super Users only.';
 	}
 
 	public function getInputSchema(): array
@@ -130,6 +154,14 @@ final class SetComponentParamsTool extends AbstractTool
 			return ToolResult::error(
 				'params must not contain "rules". Permissions are stored separately from component options; '
 				. 'use list_component_permissions and set_component_permission to change them.'
+			);
+		}
+
+		if ($refusedKeys = self::refusedOptions($component, $patch)) {
+			return ToolResult::error(
+				'Nothing was saved. ' . implode(', ', $refusedKeys) . ' cannot be changed over MCP: Joomla Update\'s '
+				. 'source decides where Joomla\'s own files come from. Tell the user to change it in System → Update: '
+				. 'Joomla → Options if they mean to. The other Joomla Update options can be changed here.'
 			);
 		}
 

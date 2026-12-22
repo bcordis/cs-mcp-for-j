@@ -36,7 +36,7 @@ final class InstallLanguagePackTool extends AbstractTool
 	{
 		return 'Install (or update) an accredited Joomla language pack, e.g. "pkg_fr-FR" (list_language_packs), as System → '
 			. 'Install → Languages does. Then save_content_language adds it as a content language for a multilingual site. '
-			. 'Super Users only.';
+			. 'Super Users only, and only while "Install extensions" is switched on under MCP for J → Options → Restricted tools.';
 	}
 
 	public function getInputSchema(): array
@@ -45,6 +45,10 @@ final class InstallLanguagePackTool extends AbstractTool
 	}
 
 	public function getRequiredPermission(): string { return 'write'; }
+
+	// A language pack is an extension package with its own install script,
+	// so it sits behind the "Install extensions" switch (security review).
+	public function requiresPrivilege(): ?string { return 'install'; }
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
