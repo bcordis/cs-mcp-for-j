@@ -2,7 +2,7 @@
 
 ## 🚀 Version 2.19.0 (December 22, 2026)
 
-**Restricted tools switch themselves off after a set time, MCP for J's protection settings are hardened for saves through Joomla's web services API, connections that sign in with OAuth no longer drop when the app renews twice, and a new Diagnostics page shows why a connection stops working.** The OAuth fix and the Diagnostics page were prompted by Brent Cordis's report that OAuth "breaks or refuses to work at some point". Thank you, Brent.
+**Restricted tools switch themselves off after a set time, MCP for J's protection settings are hardened for saves through Joomla's web services API, several checks are tightened, connections that sign in with OAuth no longer drop when the app renews twice, and a new Diagnostics page shows why a connection stops working.** The OAuth fix and the Diagnostics page were prompted by Brent Cordis's report that OAuth "breaks or refuses to work at some point". Thank you, Brent.
 
 ### 🔒 Security
 - **Restricted tools switch themselves off after a set time** ([#79](https://github.com/cybersalt/cs-mcp-for-j/issues/79)). A switch under Options → Restricted tools (Install extensions, Uninstall extensions, Change update sites, Change Global Configuration, Send mass mail) used to stay on until someone remembered to switch it off. Now each one switches itself off after **Switch off automatically after (minutes)**: 60 (1 hour) by default, 0 = never. From then on its tools are refused and the switch is saved as off. Saving the Options again doesn't restart a switch's clock, and an Options page left open while a switch went off can't quietly switch it back on.
@@ -12,6 +12,16 @@
   - ⚠️ **After the update:** a switch that is already on starts its clock at the first page load, so it switches itself off an hour later unless you tick it under Switches that stay on or set the time to 0.
   - The switches and these settings are changed on the Options screen only; saves through Joomla's web services API keep them as stored.
 - **Hardened: MCP for J's protection settings for saves through Joomla's web services API.** A save through Joomla's API keeps every MCP for J setting as stored, except the short list an AI app may change anyway with `set_mcp_for_j_options` (and only to the values that tool accepts); MCP for J's three plugins keep their on/off state, access level and settings; and MCP for J's permissions are changed in the Joomla administrator only. Each attempt is written to the Logs. Nothing changes on the Options screen in the Joomla administrator, and API saves work on a site whose Options haven't been saved since the update. Found in our own security review. As before, give AI apps the API token of an account that isn't a Super User.
+- **Security hardening** (from our own security review):
+  - OAuth access tokens are accepted only at the MCP endpoint itself.
+  - Tool saves apply Joomla's own field filters to every field, as the administrator forms do.
+  - Tools that use Joomla's per-action permissions also need **Access Administration Interface** on the component, as in the Joomla admin.
+  - `apply_joomla_update` and `install_language_pack` work only while **Install extensions** is switched on, and Joomla core updates come from Joomla's official update source only.
+  - An API token's text is shown only to its owner or a Super User.
+  - Add-on catalog: stricter checks on catalog data and downloads; installing, removing or switching add-ons from the catalog needs a Super User.
+  - MCP for J's protection settings and Permissions are changed by Super Users only; other users' attempts are logged.
+  - Logs: without **Configure ACL & Options** on MCP for J, users see and delete only their own log rows.
+  - Logs: entries from visitors who aren't signed in are capped and removed first when the log is full.
 
 ### 🐛 Fixed
 - **A connection that signed in with OAuth no longer ends when the AI app sends the same renewal twice.** An app gets a new access token every hour or so with its refresh token, and each renewal ends the old refresh token. When the old one came back, MCP for J took it for a stolen token and ended the whole connection. That also happened when the app itself sent the same renewal twice: two renewals at the same moment from the app's servers, or a retry after the first answer was lost on the way (a slow host or a proxy timeout). The app then held only refused tokens, the connection "broke at some point", and the only way back was to sign in again. Now the same refresh token sent again within 60 seconds of its renewal is answered again, at most 3 times, as long as the connection hasn't been ended (disconnected on the Dashboard, a password change, a blocked user). Any later reuse still ends the connection, as before. Each repeat is written to the Logs as a warning, and a refused reuse now says how long after the renewal it came. The spare tokens a repeat leaves behind (access token included) end at the app's next normal renewal, and a renewal never runs at the same moment as a disconnect.
