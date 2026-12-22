@@ -861,6 +861,32 @@ final class ProActivationHelper
 	}
 
 	/**
+	 * True only for an https URL on cybersalt.com or www.cybersalt.com, on
+	 * the standard port, with no user info. The Catalog installs packages
+	 * only from such a URL, whatever the catalog feed says.
+	 */
+	public static function isCybersaltHttpsUrl(string $url): bool
+	{
+		// Whitespace, control characters and backslashes are read differently
+		// by different URL parsers; a real download link has none.
+		if ($url === '' || preg_match('/[\s\x00-\x1f\x7f\\\\]/', $url)) {
+			return false;
+		}
+
+		$parts = self::urlParts($url);
+
+		if (strtolower((string) ($parts['scheme'] ?? '')) !== 'https') {
+			return false;
+		}
+
+		if (isset($parts['port']) && (int) $parts['port'] !== 443) {
+			return false;
+		}
+
+		return in_array(strtolower((string) ($parts['host'] ?? '')), ['cybersalt.com', 'www.cybersalt.com'], true);
+	}
+
+	/**
 	 * The `element=` an update-XML URL asks for ('' when it has none).
 	 */
 	public static function feedElement(string $url): string

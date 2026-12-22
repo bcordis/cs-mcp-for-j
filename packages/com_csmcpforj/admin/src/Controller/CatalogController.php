@@ -31,6 +31,19 @@ final class CatalogController extends BaseController
 {
 	protected $default_view = 'catalog';
 
+	/**
+	 * Installing, removing or switching add-ons changes the code the site
+	 * runs, so it needs a Super User (core.admin on the site itself), not only
+	 * Configure ACL & Options on MCP for J, which a site owner may hand to
+	 * others.
+	 */
+	private function requireSuperUser(): void
+	{
+		if (!Factory::getApplication()->getIdentity()->authorise('core.admin')) {
+			throw new \Joomla\CMS\Access\Exception\NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+		}
+	}
+
 	public function refresh(): void
 	{
 		$this->checkToken('get');
@@ -48,8 +61,9 @@ final class CatalogController extends BaseController
 		$result = $model->getCatalog(true);
 
 		if (!empty($result['error'])) {
+			// The error can quote the remote server's answer; messages render as HTML.
 			$this->setMessage(
-				Text::sprintf('COM_CSMCPFORJ_CATALOG_REFRESH_ERROR', $result['error']),
+				Text::sprintf('COM_CSMCPFORJ_CATALOG_REFRESH_ERROR', htmlspecialchars((string) $result['error'], ENT_QUOTES, 'UTF-8')),
 				'warning'
 			);
 		} else {
@@ -69,17 +83,14 @@ final class CatalogController extends BaseController
 	 *
 	 * Defensive checks:
 	 *   - Token (matches the refresh task's GET-token pattern)
-	 *   - core.admin on com_csmcpforj
+	 *   - Super User (requireSuperUser)
 	 *   - Target row must have element starting with "csmcpforj" — refuses
 	 *     to toggle anything else even if the URL passes a random extension_id.
 	 */
 	public function toggleAddon(): void
 	{
 		$this->checkToken('get');
-
-		if (!Factory::getApplication()->getIdentity()->authorise('core.admin', 'com_csmcpforj')) {
-			throw new \Joomla\CMS\Access\Exception\NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
-		}
+		$this->requireSuperUser();
 
 		$app         = Factory::getApplication();
 		$extensionId = (int) $app->input->getInt('extension_id', 0);
@@ -143,17 +154,16 @@ final class CatalogController extends BaseController
 	 *
 	 * Defensive checks:
 	 *   - GET token (matches refresh + toggleAddon pattern)
-	 *   - core.admin on com_csmcpforj
+	 *   - Super User (requireSuperUser)
 	 *   - addon_key must resolve to an entry in the catalog (no arbitrary URLs)
-	 *   - download_url must be HTTPS
+	 *   - download_url must be https on cybersalt.com itself, whatever the
+	 *     catalog feed says: a changed feed must not be able to install code
+	 *     from anywhere else
 	 */
 	public function installAddon(): void
 	{
 		$this->checkToken('get');
-
-		if (!Factory::getApplication()->getIdentity()->authorise('core.admin', 'com_csmcpforj')) {
-			throw new \Joomla\CMS\Access\Exception\NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
-		}
+		$this->requireSuperUser();
 
 		$app         = Factory::getApplication();
 		$addonKey    = trim($app->input->getString('addon_key', ''));
@@ -204,17 +214,25 @@ final class CatalogController extends BaseController
 			return;
 		}
 
-		// HTTPS-only. The catalog endpoint is HTTPS; downloads should match.
-		// Prevents accidental http:// in the catalog from MITM-able pulls.
-		if (!preg_match('#^https://#i', $url)) {
-			$this->setMessage(Text::sprintf('COM_CSMCPFORJ_CATALOG_INSTALL_URL_NOT_HTTPS', $safeAddonName), 'warning');
+		// https on cybersalt.com only. Add-ons are published there; refusing
+		// every other host means a changed or compromised catalog feed (or a
+		// changed catalog_url) can't make the site install someone else's code.
+		if (!ProActivationHelper::isCybersaltHttpsUrl($url)) {
+			$this->setMessage(Text::sprintf(
+				preg_match('#^https://#i', $url) ? 'COM_CSMCPFORJ_CATALOG_INSTALL_NO_URL' : 'COM_CSMCPFORJ_CATALOG_INSTALL_URL_NOT_HTTPS',
+				$safeAddonName
+			), 'warning');
 			$this->setRedirect($redirectUrl);
 			return;
 		}
 
-		// Pro add-ons need the dlid (Download ID) appended so cs-release-manager's
+		// Pro add-ons need the dlid (Download ID) so cs-release-manager's
 		// AccessCheckHelper::verifyUpdateAccess gate lets the download through.
-		// That gate checks the requested add-on's own package, so a site may
+		// It is not added here: InstallerHelper::downloadPackage() fires
+		// onInstallerBeforePackageDownload, and the MCP for J system plugin adds
+		// the dlid there, only to an https members download on cybersalt.com
+		// for MCP for J's own elements. So the credential never goes to a URL
+		// the catalog feed alone decides. That gate checks the requested add-on's own package, so a site may
 		// install a Pro add-on when it is linked AND the account owns this add-on,
 		// either through All-Access or bought on its own. Up to 2.9.4 this asked
 		// for All-Access (isActivated()) and refused every single add-on buyer,
@@ -251,11 +269,6 @@ final class CatalogController extends BaseController
 				);
 				$this->setRedirect($redirectUrl);
 				return;
-			}
-			$dlid = ProActivationHelper::getDlid();
-			if ($dlid !== '') {
-				$separator = (strpos($url, '?') === false) ? '?' : '&';
-				$url      .= $separator . 'dlid=' . rawurlencode($dlid);
 			}
 		}
 
@@ -303,17 +316,14 @@ final class CatalogController extends BaseController
 	 *
 	 * Defensive checks:
 	 *   - GET token (matches refresh / toggleAddon / installAddon pattern)
-	 *   - core.admin on com_csmcpforj
+	 *   - Super User (requireSuperUser)
 	 *   - Target row must have element starting with "csmcpforj"
 	 *   - Refuses to uninstall the core `csmcpforj` plugin (would brick the MCP)
 	 */
 	public function uninstallAddon(): void
 	{
 		$this->checkToken('get');
-
-		if (!Factory::getApplication()->getIdentity()->authorise('core.admin', 'com_csmcpforj')) {
-			throw new \Joomla\CMS\Access\Exception\NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
-		}
+		$this->requireSuperUser();
 
 		$app         = Factory::getApplication();
 		$extensionId = (int) $app->input->getInt('extension_id', 0);

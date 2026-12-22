@@ -297,13 +297,13 @@ final class CatalogModel extends BaseDatabaseModel
 	 */
 	private function fetchRemote(string $url): array
 	{
-		// Allow only https:// (and plain http:// for dev/local testing). Block
-		// file://, gopher://, ftp://, etc. to keep an operator who can edit
-		// the component config from turning the catalog refresh into an SSRF
-		// or local-file-read primitive.
+		// https:// only. Block http:// (the feed could be changed on the way),
+		// and file://, gopher://, ftp://, etc. so an operator who can edit the
+		// component config can't turn the catalog refresh into an SSRF or
+		// local-file-read primitive.
 		$scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
-		if (!in_array($scheme, ['https', 'http'], true)) {
-			return [null, 'Catalog URL must use http:// or https:// (got "' . $scheme . '://").'];
+		if ($scheme !== 'https') {
+			return [null, 'Catalog URL must use https:// (got "' . $scheme . '://").'];
 		}
 
 		try {

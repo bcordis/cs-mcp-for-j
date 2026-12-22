@@ -292,7 +292,7 @@ if ($this->fetchedAt) {
 
 						// Build the install URL once if we have a key + URL to send to.
 						$installUrl = '';
-						if ($addonKey !== '' && $downloadUrl !== '') {
+						if ($this->canManageAddons && $addonKey !== '' && $downloadUrl !== '') {
 							$installUrl = Route::_(
 								'index.php?option=com_csmcpforj&task=catalog.installAddon'
 								. '&addon_key=' . rawurlencode($addonKey)
@@ -451,9 +451,9 @@ if ($this->fetchedAt) {
 									// collapsed by default (no visual weight on cards that don't
 									// need it) but the summary bar is always visible so prospective
 									// users see the "read before install" cue. Bootstrap alert-*
-									// classes drive the colour by severity. Emits raw HTML for the
-									// message so a catalog entry can link to docs or format list
-									// items when the advisory is long enough to need structure.
+									// classes drive the colour by severity. The message may carry
+									// simple formatting and https links (CatalogHtml::advisory);
+									// any other markup from the remote feed shows as text.
 									$advisory = $addon['advisory'] ?? null;
 									if (is_array($advisory) && (string) ($advisory['message'] ?? '') !== '') :
 										$sev = (string) ($advisory['severity'] ?? 'info');
@@ -485,7 +485,7 @@ if ($this->fetchedAt) {
 												<span class="<?php echo $sevIcon; ?>" aria-hidden="true" style="color: var(<?php echo $sevEmphasisVar; ?>);"></span>
 												<span style="color: var(<?php echo $sevEmphasisVar; ?>);"><?php echo $advTitle; ?></span>
 											</summary>
-											<div class="csmcpforj-advisory-body mt-2"><?php echo (string) $advisory['message']; ?></div>
+											<div class="csmcpforj-advisory-body mt-2"><?php echo \Cybersalt\Component\Csmcpforj\Administrator\Helper\CatalogHtml::advisory((string) $advisory['message']); ?></div>
 										</details>
 									<?php endif; ?>
 
@@ -544,7 +544,7 @@ if ($this->fetchedAt) {
 									<?php endif; endif; ?>
 
 									<div class="d-flex gap-1 flex-wrap">
-										<?php if ($isInstalled) : ?>
+										<?php if ($isInstalled && $this->canManageAddons) : ?>
 											<a href="<?php echo $toggleUrl; ?>" class="btn btn-sm <?php echo $toggleBtnClass; ?>">
 												<span class="icon-<?php echo $isEnabled ? 'remove' : 'checkmark'; ?>" aria-hidden="true"></span>
 												<?php echo Text::_($toggleLabelKey); ?>

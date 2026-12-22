@@ -13,6 +13,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\View\Catalog;
 
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\ProActivationHelper;
 use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Router\Route;
@@ -52,10 +53,14 @@ final class HtmlView extends BaseHtmlView
 	 */
 	public string $independenceNoticeUrl = '';
 
+	/** Install, update, enable/disable and uninstall need a Super User (see CatalogController). */
+	public bool $canManageAddons = false;
+
 	public function display($tpl = null): void
 	{
 		$params = ComponentHelper::getParams('com_csmcpforj');
-		$this->catalogUrl         = rtrim((string) $params->get('catalog_url', 'https://cybersalt.com/cs-mcp-for-j/'), '/');
+		$this->canManageAddons    = (bool) Factory::getApplication()->getIdentity()->authorise('core.admin');
+		$this->catalogUrl        = rtrim((string) $params->get('catalog_url', 'https://cybersalt.com/cs-mcp-for-j/'), '/');
 		$this->cacheTtlHours      = max(1, min(168, (int) $params->get('cache_ttl_hours', 24)));
 		$this->showProUnavailable = (bool) $params->get('catalog_show_pro_unavailable', 1);
 
