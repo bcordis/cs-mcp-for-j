@@ -108,7 +108,7 @@ final class LogsController extends BaseController
 		$this->setRedirect(Route::_(self::VIEW_URL, false), Text::plural('COM_CSMCPFORJ_LOGS_N_DELETED', (int) $db->getAffectedRows()));
 	}
 
-	/** Clear All empties the whole log, everyone's rows: core.admin only. */
+	/** Clear All empties the whole log, everyone's rows: core.admin only. The new log starts with who cleared it. */
 	public function purge(): void
 	{
 		$this->checkToken();
@@ -119,6 +119,9 @@ final class LogsController extends BaseController
 
 		$db = Factory::getContainer()->get(DatabaseInterface::class);
 		$db->setQuery('TRUNCATE TABLE ' . $db->quoteName(ActivityLog::TABLE))->execute();
+
+		$user = Factory::getApplication()->getIdentity();
+		ActivityLog::warning('auth', 'log.cleared', 'The log was cleared by ' . $user->username . ' (id ' . (int) $user->id . ').', ['user_id' => (int) $user->id]);
 
 		$this->setRedirect(Route::_(self::VIEW_URL, false), Text::_('COM_CSMCPFORJ_LOGS_PURGED'));
 	}

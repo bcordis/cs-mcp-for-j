@@ -17,23 +17,25 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\MCP\Security;
  * how. Kept apart so tests/form-filter-test.php can check them offline.
  *
  * Joomla's FormField::filter() works like this:
- *  - filter="safehtml", "url" or ComponentHelper::filterText: that filter;
  *  - no filter attribute: InputFilter::clean($value, ''), which strips HTML
  *    (subform fields filter their rows through their own form instead);
- *  - any other filter (int, unset, user_utc, raw...): that filter.
- * The first two groups are what keeps HTML and links safe, so those run.
- * The others would change what the tools' arguments mean (a date the tool
- * already turned into UTC, a field the model sets itself) and are skipped.
+ *  - a filter attribute: that filter ("safehtml", "HTML", "string", "url",
+ *    "cmd", a class method such as ComponentHelper::filterText...).
+ * All of them run on text, except the ones in SKIPPED_FILTERS: those change
+ * what the tools' arguments mean (a date the tool already turned into UTC, a
+ * field the model sets itself) or only turn a value into a number, and are
+ * no protection against HTML the form would strip. A filter not known here
+ * runs, so a new one is never silently left out.
  */
 final class FormDataFilter
 {
-	/** Form filters that guard HTML and links, lower-case, without a leading backslash. */
-	public const TEXT_FILTERS = [
-		'joomla\\cms\\component\\componenthelper::filtertext',
-		'jcomponenthelper::filtertext',
-		'componenthelper::filtertext',
-		'safehtml',
-		'url',
+	/** Form filters that are not run, lower-case. */
+	public const SKIPPED_FILTERS = [
+		'unset', 'raw', 'rules',
+		'user_utc', 'server_utc',
+		'int', 'integer', 'intval', 'uint', 'intarray', 'float', 'double',
+		'bool', 'boolean',
+		'array', 'options', 'option',
 	];
 
 	/** Link schemes that run script or carry a whole document. */
@@ -70,8 +72,8 @@ final class FormDataFilter
 				$kind = (is_array($value) || is_string($value)) ? 'form' : null;
 			} elseif ($filter === '') {
 				$kind = (is_string($value) || is_array($value)) ? 'clean' : null;
-			} elseif (in_array($filter, self::TEXT_FILTERS, true)) {
-				$kind = is_string($value) ? 'form' : null;
+			} elseif (!in_array($filter, self::SKIPPED_FILTERS, true)) {
+				$kind = (is_string($value) || is_array($value)) ? 'form' : null;
 			}
 
 			// A field defined twice: Joomla keeps the last definition's result.

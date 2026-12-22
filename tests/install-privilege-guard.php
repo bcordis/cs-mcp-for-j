@@ -105,5 +105,43 @@ if (preg_match('/public static function usesCustomSource\(.*?\n\t\}/s', $apply, 
 	check(false, 'usesCustomSource() found in ApplyJoomlaUpdateTool');
 }
 
+// 4. An update that is half done may be finished after the switch went off, and
+// only then: the marker is this tool's, recent, and names the version on disk.
+if (preg_match('/private const FINISH_WITHIN = \d+;/', $apply, $m0) && preg_match('/public function finishesStartedWork\(\): bool\n\t\{.*?\n\t\}/s', str_replace("\r\n", "\n", $apply), $m)) {
+	eval('final class FinishProbe { ' . $m0[0] . ' public array $marker = []; public ?string $disk = null; public ?string $dbv = null;'
+		. ' private function readMarker(): array { return $this->marker; } private function versionOnDisk(): ?string { return $this->disk; } private function versionInDatabase(): ?string { return $this->dbv; } '
+		. $m[0] . ' }');
+
+	$may = static function (array $marker, ?string $disk, ?string $db): bool {
+		$p         = new FinishProbe();
+		$p->marker = $marker;
+		$p->disk   = $disk;
+		$p->dbv    = $db;
+
+		return $p->finishesStartedWork();
+	};
+	$now = time();
+
+	check($may(['to' => '6.2.2', 'started' => $now - 60], '6.2.2', '6.2.1'), 'half-done update: may be finished');
+	check(!$may([], '6.2.2', '6.2.1'), 'no marker: the switch decides');
+	check(!$may(['to' => '6.2.2'], '6.2.2', '6.2.1'), 'marker without a time (older version): the switch decides');
+	check(!$may(['to' => '6.2.2', 'started' => $now - 3700], '6.2.2', '6.2.1'), 'started over an hour ago: the switch decides');
+	check(!$may(['to' => '6.2.2', 'started' => $now + 500], '6.2.2', '6.2.1'), 'a time in the future: the switch decides');
+	check(!$may(['to' => '6.2.2', 'started' => $now], '6.2.2', '6.2.2'), 'already finished: the switch decides');
+	check(!$may(['to' => '6.2.2', 'started' => $now], '6.2.3', '6.2.1'), 'other files on disk than it copied: the switch decides');
+	check(!$may(['to' => '6.2.2', 'started' => $now], null, '6.2.1'), 'version unreadable: the switch decides');
+} else {
+	check(false, 'finishesStartedWork() found in ApplyJoomlaUpdateTool');
+}
+
+$rt = (string) file_get_contents(dirname($tools, 2) . '/../com_csmcpforj/admin/src/MCP/RestrictedTools.php');
+check(str_contains($rt, "(self::switchedOn(\$privilege) || self::finishesStartedWork(\$tool)) && \$actor->authorise(self::ACTION, 'com_csmcpforj')"), 'finishing still needs the restricted-tools permission');
+
+foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($tools)) as $file) {
+	if ($file->getExtension() === 'php' && $file->getBasename() !== 'ApplyJoomlaUpdateTool.php' && str_contains((string) file_get_contents($file->getPathname()), 'finishesStartedWork')) {
+		check(false, $file->getBasename() . ' must not skip its switch');
+	}
+}
+
 echo "install-privilege-guard: $pass passed, $fail failed\n";
 exit($fail === 0 ? 0 : 1);

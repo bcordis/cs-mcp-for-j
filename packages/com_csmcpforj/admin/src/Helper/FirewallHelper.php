@@ -81,6 +81,44 @@ final class FirewallHelper
 	}
 
 	/**
+	 * May this user see everything a check gets back, and check any address
+	 * the request came in on? Without a Live Site URL that address is the
+	 * request's own Host header, which the sender chooses. Super Users: yes.
+	 * Anyone when the site has a Live Site URL: yes, the address is the
+	 * site's. Others: only a normal public address (addressAllowed()), and
+	 * only whether MCP for J answered, not what else did.
+	 */
+	private static function fullCheck(): bool
+	{
+		$app = Factory::getApplication();
+
+		if (trim((string) $app->get('live_site', '')) !== '') {
+			return true;
+		}
+
+		$user = $app->getIdentity();
+
+		return $user !== null && $user->authorise('core.admin');
+	}
+
+	/** A host name with a dot, on the standard http or https port: no IP address, no local name, no other port. */
+	public static function addressAllowed(string $root): bool
+	{
+		$parts  = parse_url($root);
+		$scheme = strtolower((string) ($parts['scheme'] ?? ''));
+		$host   = strtolower(rtrim((string) ($parts['host'] ?? ''), '.'));
+
+		if (!\in_array($scheme, ['http', 'https'], true) || (isset($parts['port']) && $parts['port'] !== ($scheme === 'https' ? 443 : 80))) {
+			return false;
+		}
+
+		// The last label of a real name has a letter; an IP address, in any
+		// notation (127.1, 0x7f.1, [::1]), ends in a number or a bracket.
+		return (bool) preg_match('/^[a-z0-9_.-]+\.(?!0x)[a-z0-9-]*[a-z][a-z0-9-]*$/', $host)
+			&& !preg_match('/\.(local|localhost|localdomain|internal|intranet|lan|home|corp|private)$/', $host);
+	}
+
+	/**
 	 * Ask this site's public addresses what an AI app asks while connecting,
 	 * from the web server itself. Nothing is changed and nothing lands in the
 	 * activity log as a problem (selftest=1, and a revoke with no client is a
@@ -91,7 +129,12 @@ final class FirewallHelper
 	public static function check(bool $oauthEnabled): array
 	{
 		$root   = rtrim(Uri::root(), '/');
+		$full   = self::fullCheck();
 		$checks = [];
+
+		if (!$full && !self::addressAllowed($root)) {
+			return [['label' => Text::_('COM_CSMCPFORJ_CHECK_ENDPOINT'), 'ok' => false, 'detail' => Text::_('COM_CSMCPFORJ_CHECK_NEEDS_LIVE_SITE')]];
+		}
 
 		$checks[] = self::probe(
 			Text::_('COM_CSMCPFORJ_CHECK_ENDPOINT'),
@@ -103,7 +146,8 @@ final class FirewallHelper
 			// 401 must point apps at the sign-in details.
 			static fn (int $code, string $body, string $wwwAuth): bool => $code === 401
 				&& (!$oauthEnabled || stripos($wwwAuth, 'resource_metadata=') !== false),
-			'COM_CSMCPFORJ_CHECK_OK_ENDPOINT'
+			'COM_CSMCPFORJ_CHECK_OK_ENDPOINT',
+			$full
 		);
 
 		// While OAuth is off, the right answer from the sign-in addresses is
@@ -123,7 +167,8 @@ final class FirewallHelper
 					? $code === 200 && !empty($json['authorization_servers'])
 					: $code === 404 && ($json['error'] ?? '') === 'oauth_disabled';
 			},
-			$oauthOk ?? 'COM_CSMCPFORJ_CHECK_OK_DISCOVERY'
+			$oauthOk ?? 'COM_CSMCPFORJ_CHECK_OK_DISCOVERY',
+			$full
 		);
 
 		$checks[] = self::probe(
@@ -139,10 +184,11 @@ final class FirewallHelper
 					? $code === 200 && is_array($json)
 					: $code === 404 && ($json['error'] ?? '') === 'oauth_disabled';
 			},
-			$oauthOk ?? 'COM_CSMCPFORJ_CHECK_OK_OAUTH'
+			$oauthOk ?? 'COM_CSMCPFORJ_CHECK_OK_OAUTH',
+			$full
 		);
 
-		$checks[] = self::authHeaderProbe($root);
+		$checks[] = self::authHeaderProbe();
 
 		return $checks;
 	}
@@ -153,10 +199,16 @@ final class FirewallHelper
 	 *
 	 * @return array{label: string, ok: bool, detail: string, verdict: string}
 	 */
-	public static function authHeaderProbe(?string $root = null): array
+	public static function authHeaderProbe(): array
 	{
-		$root  = $root ?? rtrim(Uri::root(), '/');
+		$root  = rtrim(Uri::root(), '/');
+		$full  = self::fullCheck();
 		$label = Text::_('COM_CSMCPFORJ_CHECK_AUTH_HEADER');
+
+		if (!$full && !self::addressAllowed($root)) {
+			return ['label' => $label, 'ok' => false, 'verdict' => 'unreachable', 'detail' => Text::_('COM_CSMCPFORJ_CHECK_NEEDS_LIVE_SITE')];
+		}
+
 		$nonce = AuthHeaderCheck::nonce();
 		$url   = $root . '/api/index.php/v1/mcp?' . AuthHeaderCheck::QUERY_KEY . '=' . AuthHeaderCheck::QUERY_VALUE . '&nonce=' . $nonce;
 
@@ -169,7 +221,7 @@ final class FirewallHelper
 				'User-Agent'    => 'MCP for J connection check',
 			], 10);
 		} catch (\Throwable $e) {
-			return ['label' => $label, 'ok' => false, 'verdict' => 'unreachable', 'detail' => Text::sprintf('COM_CSMCPFORJ_CHECK_UNREACHABLE', mb_substr($e->getMessage(), 0, 200))];
+			return ['label' => $label, 'ok' => false, 'verdict' => 'unreachable', 'detail' => Text::sprintf('COM_CSMCPFORJ_CHECK_UNREACHABLE', self::reason($e, $root, $full))];
 		}
 
 		$verdict = AuthHeaderCheck::verdict($response->getStatusCode(), (string) $response->getBody());
@@ -184,12 +236,19 @@ final class FirewallHelper
 		];
 	}
 
+	/** Why a check got no answer: the HTTP client's words, or for a limited check just the host name asked. */
+	private static function reason(\Throwable $e, string $url, bool $full): string
+	{
+		return $full ? mb_substr($e->getMessage(), 0, 200) : (string) parse_url($url, PHP_URL_HOST);
+	}
+
 	/**
 	 * @param callable(int, string, string): bool $expected
+	 * @param bool $full  Show what else answered (see fullCheck()).
 	 *
 	 * @return array{label: string, ok: bool, detail: string}
 	 */
-	private static function probe(string $label, string $method, string $url, string $body, array $headers, callable $expected, string $okKey): array
+	private static function probe(string $label, string $method, string $url, string $body, array $headers, callable $expected, string $okKey, bool $full): array
 	{
 		$headers['User-Agent'] = 'MCP for J connection check';
 
@@ -199,7 +258,7 @@ final class FirewallHelper
 				? $http->post($url, $body, $headers, 10)
 				: $http->get($url, $headers, 10);
 		} catch (\Throwable $e) {
-			return ['label' => $label, 'ok' => false, 'detail' => Text::sprintf('COM_CSMCPFORJ_CHECK_UNREACHABLE', mb_substr($e->getMessage(), 0, 200))];
+			return ['label' => $label, 'ok' => false, 'detail' => Text::sprintf('COM_CSMCPFORJ_CHECK_UNREACHABLE', self::reason($e, $url, $full))];
 		}
 
 		$code     = $response->getStatusCode();
@@ -208,6 +267,10 @@ final class FirewallHelper
 
 		if ($expected($code, $text, $response->getHeaderLine('WWW-Authenticate'))) {
 			return ['label' => $label, 'ok' => true, 'detail' => Text::_($okKey)];
+		}
+
+		if (!$full) {
+			return ['label' => $label, 'ok' => false, 'detail' => Text::sprintf('COM_CSMCPFORJ_CHECK_UNEXPECTED', $code, '…')];
 		}
 
 		if ($code >= 300 && $code < 400 && $location !== '') {

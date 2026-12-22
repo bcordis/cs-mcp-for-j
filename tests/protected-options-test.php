@@ -143,7 +143,7 @@ $check('Super User changes logged after the other guards', $last !== false && $l
 
 // The Permissions guard doesn't depend on how the save task is spelled.
 $perm = substr($plugin, (int) strpos($plugin, 'private function guardPermissionsPost'));
-$perm = substr($perm, 0, (int) strpos($perm, "\$user = \$app->getIdentity();"));
+$perm = substr($perm, 0, (int) strpos($perm, 'private function refusePermissionsStore'));
 $check('Permissions guard: any task name', !str_contains($perm, 'component.apply') && !str_contains($perm, "getCmd('task')"));
 $check('Permissions guard: option and component compared in lower case', str_contains($perm, "strtolower((string) \$app->input->getCmd('option'))") && str_contains($perm, "strtolower((string) \$app->input->getCmd('component'))"));
 

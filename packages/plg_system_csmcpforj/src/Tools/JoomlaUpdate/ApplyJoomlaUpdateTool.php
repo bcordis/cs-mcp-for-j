@@ -104,6 +104,30 @@ final class ApplyJoomlaUpdateTool extends AbstractTool
 	// it sits behind the same "Install extensions" switch (security review).
 	public function requiresPrivilege(): ?string { return 'install'; }
 
+	/** How long after the first call the second may finish the update with the switch off again. */
+	private const FINISH_WITHIN = 3600;
+
+	/**
+	 * True while an update this tool started waits for its second call: its
+	 * own marker is there, under an hour old, and the files on disk are that
+	 * version and newer than the database. run() then can only finish it. See
+	 * RestrictedTools::finishesStartedWork().
+	 */
+	public function finishesStartedWork(): bool
+	{
+		$marker = $this->readMarker();
+		$age    = time() - (int) ($marker['started'] ?? 0);
+
+		if (empty($marker['to']) || $age < 0 || $age > self::FINISH_WITHIN) {
+			return false;
+		}
+
+		$onDisk = $this->versionOnDisk();
+		$inDb   = $this->versionInDatabase();
+
+		return $onDisk !== null && $inDb !== null && $onDisk === (string) $marker['to'] && version_compare($onDisk, $inDb, '>');
+	}
+
 	/**
 	 * Force destructiveHint regardless of name auto-classification — apply_*
 	 * sounds idempotent-ish to the naming heuristic but the consequences here
@@ -300,6 +324,7 @@ final class ApplyJoomlaUpdateTool extends AbstractTool
 		$this->writeMarker([
 			'from'       => $fromVersion,
 			'to'         => $latest,
+			'started'    => time(),
 			'package'    => $tmpPath . '/' . $basename,
 			'extractdir' => $package['extractdir'],
 			'overrides'  => $overridesBefore,
@@ -316,7 +341,8 @@ final class ApplyJoomlaUpdateTool extends AbstractTool
 			'message'        => 'NOT FINISHED YET. The Joomla ' . $latest . ' files are in place, but the '
 				. 'upgrade is only finished (database changes, old files removed, version recorded) by a '
 				. 'second call to apply_joomla_update, which must run in a new request. Until then the site '
-				. 'runs the new files on the old database and may show errors. Make the second call straight away.',
+				. 'runs the new files on the old database and may show errors. Make the second call straight away; '
+				. 'it is accepted for an hour even if "Install extensions" switches itself off in between.',
 		]);
 	}
 

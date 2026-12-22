@@ -2152,8 +2152,14 @@ final class OAuthServer
 	/**
 	 * Take a database lock (GET_LOCK) per connection (token family), in a
 	 * fixed order so two callers can't wait on each other. Taken again by the
-	 * same request it just counts up. Null when one couldn't be taken within
+	 * same request it just counts up. Null when another request held one for
 	 * $timeout seconds; then none is held.
+	 *
+	 * Some database clusters don't allow GET_LOCK at all. Then there is no
+	 * lock to wait for, and the caller goes ahead without one (an empty list):
+	 * the conditional update of the old token and the second check in
+	 * grantRefreshTokenLocked() still decide which request wins. Refusing
+	 * instead would end every connection at its first renewal.
 	 *
 	 * @param  string[] $families
 	 * @return string[]|null The lock names held.
@@ -2167,15 +2173,16 @@ final class OAuthServer
 
 		foreach ($names as $name) {
 			try {
-				$ok = (int) $db->setQuery('SELECT GET_LOCK(' . $db->quote($name) . ', ' . max(0, $timeout) . ')')->loadResult();
+				$got = $db->setQuery('SELECT GET_LOCK(' . $db->quote($name) . ', ' . max(0, $timeout) . ')')->loadResult();
 			} catch (\Throwable $e) {
-				$ok = 0;
+				$got = null;
 			}
 
-			if ($ok !== 1) {
+			if ($got === null || (int) $got !== 1) {
 				self::unlockFamilies($held);
 
-				return null;
+				// 0 = another request holds it; NULL or an error = no locking here.
+				return $got === null ? [] : null;
 			}
 
 			$held[] = $name;

@@ -29,6 +29,8 @@ $tests = [
 	'api-token-visibility-test.php',
 	'catalog-trust-test.php',
 	'protected-options-test.php',
+	'permissions-guard-test.php',
+	'connection-check-test.php',
 	'logs-own-rows-test.php',
 	'activity-log-flood-test.php',
 	'fetch-proof-test.php',

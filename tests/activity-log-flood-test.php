@@ -117,17 +117,17 @@ namespace {
 
 		private function matches(object $row, string $cond): bool
 		{
-			if (!preg_match("/^`(\\w+)` (>=|<=|=|<|IN) (.+)$/", $cond, $m)) {
+			if (!preg_match("/^`(\\w+)` (>=|<=|=|<|NOT IN|IN) (.+)$/", $cond, $m)) {
 				throw new \RuntimeException('Fake DB cannot read: ' . $cond);
 			}
 
 			$value = static fn (string $v) => str_starts_with($v, "'") ? str_replace("''", "'", substr($v, 1, -1)) : (int) $v;
 			$have  = $row->{$m[1]};
 
-			if ($m[2] === 'IN') {
+			if ($m[2] === 'IN' || $m[2] === 'NOT IN') {
 				$list = array_map($value, array_map('trim', explode(',', trim($m[3], '()'))));
 
-				return in_array($have, $list, true);
+				return in_array($have, $list, true) === ($m[2] === 'IN');
 			}
 
 			$want = $value($m[3]);
@@ -311,6 +311,59 @@ namespace {
 	$make($db, 100, 0, 'info');
 	ActivityLog::purge($db);
 	$check(count($db->rows) === 100, 'purge: under MAX_ROWS nothing is removed');
+
+	// Refused credentials are logged under the user the token belonged to, but
+	// whoever sends them isn't signed in: same hourly limit, per user.
+	$db          = new FakeDb();
+	Factory::$db = $db;
+	$count       = static fn (callable $f): int => count(array_filter($db->rows, $f));
+
+	for ($i = 0; $i < $limit + 30; $i++) {
+		ActivityLog::warning('auth', 'auth.token', 'OAuth access token refused at the MCP endpoint: revoked', ['user_id' => 42]);
+		ActivityLog::warning('oauth', 'oauth.token', 'Refresh token was already used', ['user_id' => 42]);
+		ActivityLog::success('oauth', 'oauth.token', 'Renewed tokens', ['user_id' => 42]);
+	}
+
+	$check($count(static fn ($r) => $r->event === 'auth.token') === $limit, 'refused access tokens: ' . $limit . ' per hour, address and user');
+	$check($count(static fn ($r) => $r->event === 'oauth.token' && $r->status === 'warning') === $limit, 'refused renewals: ' . $limit . ' per hour, address and user');
+	$check($count(static fn ($r) => $r->event === 'oauth.token' && $r->status === 'success') === $limit + 30, 'renewals that worked are never throttled');
+	ActivityLog::warning('auth', 'auth.token', 'OAuth access token refused at the MCP endpoint: revoked', ['user_id' => 43]);
+	$check($count(static fn ($r) => $r->event === 'auth.token' && $r->user_id === 43) === 1, 'another user has its own allowance');
+
+	// purge(): after the anonymous rows, refused credentials go, then ordinary
+	// rows; the record of what was done to the protections goes last.
+	$row = static function (FakeDb $db, int $n, string $event, string $status = 'warning'): void {
+		for ($i = 0; $i < $n; $i++) {
+			$r = (object) ['created' => gmdate('Y-m-d H:i:s'), 'status' => $status, 'source' => 'auth', 'event' => $event, 'subject' => '',
+				'summary' => '', 'details' => '', 'user_id' => 5, 'client_id' => '', 'ip' => '', 'request_id' => '', 'elapsed_ms' => null];
+			$db->insertObject(ActivityLog::TABLE, $r);
+		}
+	};
+	$have = static fn (FakeDb $db, string $event): int => count(array_filter($db->rows, static fn ($r) => $r->event === $event));
+
+	$db = new FakeDb();
+	$row($db, 50, 'auth.protection_changed');
+	$row($db, 50, 'restricted.switched_on');
+	$row($db, 1000, 'tools/call', 'success');
+	$row($db, 19500, 'auth.token');
+	ActivityLog::purge($db);
+	$check(count($db->rows) === $max && $have($db, 'auth.token') === 18900 && $have($db, 'tools/call') === 1000, 'purge: refused credentials go before ordinary rows');
+
+	$db = new FakeDb();
+	$row($db, 50, 'auth.protection_changed');
+	$row($db, 50, 'restricted.switched_on');
+	$row($db, 25000, 'tools/call', 'success');
+	ActivityLog::purge($db);
+	$check(count($db->rows) === $max && $have($db, 'auth.protection_changed') === 50 && $have($db, 'restricted.switched_on') === 50, 'purge: a flood of ordinary calls never pushes out the protection rows');
+
+	$db = new FakeDb();
+	$row($db, 20010, 'auth.protection_kept');
+	ActivityLog::purge($db);
+	$check(count($db->rows) === $max && min(array_keys($db->rows)) === 11, 'purge: with nothing else left, the oldest protection rows go');
+
+	// Clear All leaves who cleared it.
+	$logs = (string) file_get_contents(dirname(__DIR__) . '/packages/com_csmcpforj/admin/src/Controller/LogsController.php');
+	$check((bool) preg_match("/TRUNCATE TABLE.{0,300}'log\.cleared'/s", $logs), 'Clear All: the new log starts with who cleared it');
 
 	// Failed token exchanges of a known code or refresh token are logged under
 	// its user, so the anonymous cap never hides them from Diagnostics.

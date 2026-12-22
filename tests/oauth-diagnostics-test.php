@@ -249,13 +249,51 @@ $revoke = substr($src, (int) strpos($src, 'private static function revokeWhere')
 $check('revokeWhere: takes the connection locks', str_contains($revoke, 'self::lockFamilies($families, 5)') && str_contains($revoke, 'self::unlockFamilies($lock);'));
 $check('revokeWhere: locks only live connections (none crowded out)', str_contains($revoke, '// out of the 100.') && substr_count($revoke, "quoteName('revoked') . ' = 0'") >= 2);
 $check('lockFamilies: fixed order', str_contains($src, 'sort($names);'));
+
+// lockFamilies() itself, against a database that locks, is busy, or has no GET_LOCK.
+if (preg_match('/private static function lockFamilies\(.*?\n\t\}/s', $src, $m1) && preg_match('/private static function unlockFamilies\(.*?\n\t\}/s', $src, $m2)) {
+	eval('final class LockProbe { public static $db; private static function db() { return self::$db; } ' . str_replace('private static', 'public static', $m1[0] . $m2[0]) . ' }');
+
+	$lockDb = static fn (array $answers): object => new class ($answers) {
+		public array $log = [];
+		private string $sql = '';
+
+		public function __construct(private array $answers) {}
+		public function quote($s) { return "'" . $s . "'"; }
+		public function setQuery($sql) { $this->sql = $sql; $this->log[] = strtok(substr($sql, 7), '('); return $this; }
+
+		public function loadResult()
+		{
+			if (str_contains($this->sql, 'RELEASE_LOCK')) {
+				return 1;
+			}
+
+			$a = array_shift($this->answers);
+
+			return $a instanceof \Throwable ? throw $a : $a;
+		}
+	};
+
+	LockProbe::$db = $lockDb([1, 1]);
+	$check('locks taken: both names held', count(LockProbe::lockFamilies(['a', 'b'], 5) ?? []) === 2);
+	LockProbe::$db = $lockDb([1, 0]);
+	$check('another request holds one: null, and the first is given back', LockProbe::lockFamilies(['a', 'b'], 5) === null && LockProbe::$db->log === ['GET_LOCK', 'GET_LOCK', 'RELEASE_LOCK']);
+	LockProbe::$db = $lockDb([new \RuntimeException('GET_LOCK is not supported')]);
+	$check('no GET_LOCK in this database: goes ahead without a lock', LockProbe::lockFamilies(['a'], 5) === []);
+	LockProbe::$db = $lockDb([null]);
+	$check('GET_LOCK answers NULL: goes ahead without a lock', LockProbe::lockFamilies(['a'], 5) === []);
+	LockProbe::$db = $lockDb([1, null]);
+	$check('NULL for the second name: the first is given back', LockProbe::lockFamilies(['a', 'b'], 5) === [] && end(LockProbe::$db->log) === 'RELEASE_LOCK');
+} else {
+	$check('lockFamilies() and unlockFamilies() found', false);
+}
 $check('maskNames: whole words only', D::maskNames('Renewed for "Claude" (al) already; al.', ['al' => 'a***']) === 'Renewed for "Claude" (a***) already; a***.');
 $check('maskNames: no regex or $ surprises', D::maskNames('user $1x signed in', ['$1x' => '$1***']) === 'user $1*** signed in');
 $check('grantRefreshToken: a normal renewal retires other live branches', str_contains($fn, 'self::retireOtherBranches((string) $row->family, $ownHash);'));
 $retire = substr($src, (int) strpos($src, 'private static function retireOtherBranches'), 1400);
 $check('retireOtherBranches: only refresh tokens older than the window, never its own', str_contains($retire, "quote('refresh')") && str_contains($retire, '-RefreshRetry::GRACE_SECONDS') && str_contains($retire, "' <> :own'"));
 $check('grantRefreshToken: every retry re-checked after its pair is written', str_contains($fn, 'if ($retry && !self::refreshRetryAllowed($row, $ownHash)) {'));
-$check('plugin: refused access tokens are logged with their user', str_contains($plug, "'user_id' => OAuthServer::rejectionUserId(\$bearer)"));
+$check('plugin: refused access tokens are logged with their user', str_contains($plug, "'user_id' => method_exists(OAuthServer::class, 'rejectionUserId') ? OAuthServer::rejectionUserId(\$bearer) : 0,"));
 $check('mask: short names', D::maskName('ab') === 'a***' && D::maskName('') === '?' && D::maskName('x') === 'x***');
 
 // --- Plural forms (seconds / days) -------------------------------------------

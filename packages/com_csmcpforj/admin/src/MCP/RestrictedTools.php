@@ -362,7 +362,20 @@ final class RestrictedTools
 	{
 		$privilege = self::privilegeOf($tool);
 
-		return $privilege === null || (self::switchedOn($privilege) && $actor->authorise(self::ACTION, 'com_csmcpforj'));
+		return $privilege === null
+			|| ((self::switchedOn($privilege) || self::finishesStartedWork($tool)) && $actor->authorise(self::ACTION, 'com_csmcpforj'));
+	}
+
+	/**
+	 * Work that takes two calls and was started while the switch was on may be
+	 * finished after the switch went off: stopping halfway does the damage the
+	 * switch is there to prevent (a Joomla update with the new files on the old
+	 * database). The tool itself says when that is the case, and may then only
+	 * finish, not start anything.
+	 */
+	private static function finishesStartedWork(ToolInterface $tool): bool
+	{
+		return method_exists($tool, 'finishesStartedWork') && $tool->finishesStartedWork() === true;
 	}
 
 	/** What to tell the AI app, so it reports back instead of looking for a way round. */
@@ -389,7 +402,7 @@ final class RestrictedTools
 	{
 		$privilege = self::privilegeOf($tool);
 
-		if ($privilege === null || self::switchedOn($privilege)) {
+		if ($privilege === null || self::switchedOn($privilege) || self::finishesStartedWork($tool)) {
 			return $description;
 		}
 

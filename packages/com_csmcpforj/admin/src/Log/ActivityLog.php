@@ -47,6 +47,12 @@ use Joomla\Utilities\IpHelper;
  *     and only then the oldest rows of any kind, so the cap never removes an
  *     entry with a user on it while an anonymous one is left. An OAuth app
  *     on an entry doesn't make it signed in: anyone can register an app.
+ *
+ * A refused token is logged under the user it once belonged to, but whoever
+ * holds it isn't signed in. Those entries have the same hourly limit (per
+ * user too) and go right after the anonymous ones. The record of what was
+ * done to the protections (AUDIT_EVENTS) goes last of all, so no amount of
+ * ordinary calls pushes it out.
  */
 final class ActivityLog
 {
@@ -64,11 +70,18 @@ final class ActivityLog
 	/** Anonymous entries kept per event, status and address in one hour. */
 	public const ANON_PER_HOUR = 20;
 
-	/**
-	 * Over MAX_ROWS, rows go in this order: anonymous info/success, then
-	 * anonymous warning/error, then any (null: no filter), oldest first.
-	 */
-	private const EVICTION_ORDER = [['info', 'success'], ['warning', 'error'], null];
+	/** Refused credentials: a warning with one of these events. */
+	private const CREDENTIAL_EVENTS = ['auth.token', 'oauth.token'];
+
+	/** What was done to MCP for J's protections, and with restricted tools. */
+	private const AUDIT_EVENTS = [
+		'auth.protection_changed', 'auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'protections.api_refused',
+		'restricted', 'restricted.api_kept', 'restricted.auto_off', 'restricted.clock_started', 'restricted.settings_changed', 'restricted.switched_on',
+		'log.cleared',
+	];
+
+	/** Over MAX_ROWS, rows go in this order, oldest first (see ofKind()). */
+	private const EVICTION_ORDER = ['anonymous_info', 'anonymous_problem', 'refused_credential', 'ordinary', 'any'];
 
 	public const THROTTLE_NOTE = ' (Limit reached: more entries like this from this address are not logged for the next hour.)';
 
@@ -237,8 +250,8 @@ final class ActivityLog
 		try {
 			$db = Factory::getContainer()->get(DatabaseInterface::class);
 
-			if (self::isAnonymous($row)) {
-				$verdict = self::throttle(self::recentAnonymous($db, $row), self::ANON_PER_HOUR);
+			if (self::isAnonymous($row) || self::isRefusedCredential($row)) {
+				$verdict = self::throttle(self::recentLikeIt($db, $row), self::ANON_PER_HOUR);
 
 				if ($verdict === 'skip') {
 					return;
@@ -270,8 +283,14 @@ final class ActivityLog
 		return (int) ($row->user_id ?? 0) === 0;
 	}
 
+	/** A token or renewal that was refused: whoever sent it isn't signed in, whatever user is on the entry. */
+	public static function isRefusedCredential(object $row): bool
+	{
+		return ($row->status ?? '') === 'warning' && \in_array($row->event ?? '', self::CREDENTIAL_EVENTS, true);
+	}
+
 	/**
-	 * What to do with an anonymous entry, given how many like it ($recent)
+	 * What to do with an entry that has an hourly limit, given how many like it ($recent)
 	 * were written in the last hour: 'write', 'last' (write it, saying the
 	 * limit is reached) or 'skip'.
 	 */
@@ -284,8 +303,8 @@ final class ActivityLog
 		return $recent === $limit - 1 ? 'last' : 'skip';
 	}
 
-	/** Anonymous entries with this row's event, status and address in the last hour (counted up to ANON_PER_HOUR). */
-	private static function recentAnonymous(DatabaseInterface $db, object $row): int
+	/** Entries with this row's event, status, address and user in the last hour (counted up to ANON_PER_HOUR). */
+	private static function recentLikeIt(DatabaseInterface $db, object $row): int
 	{
 		$query = $db->getQuery(true)
 			->select($db->quoteName('id'))
@@ -294,7 +313,7 @@ final class ActivityLog
 			->where($db->quoteName('event') . ' = ' . $db->quote($row->event))
 			->where($db->quoteName('status') . ' = ' . $db->quote($row->status))
 			->where($db->quoteName('ip') . ' = ' . $db->quote($row->ip))
-			->where($db->quoteName('user_id') . ' = 0')
+			->where($db->quoteName('user_id') . ' = ' . (int) $row->user_id)
 			->setLimit(self::ANON_PER_HOUR);
 
 		return \count($db->setQuery($query)->loadColumn() ?: []);
@@ -317,7 +336,7 @@ final class ActivityLog
 				->where($db->quoteName('created') . ' < ' . $db->quote(gmdate('Y-m-d H:i:s', time() - $days * 86400)))
 		)->execute();
 
-		foreach (self::EVICTION_ORDER as $statuses) {
+		foreach (self::EVICTION_ORDER as $kind) {
 			$excess = (int) $db->setQuery(
 				$db->getQuery(true)
 					->select('COUNT(*)')
@@ -328,14 +347,19 @@ final class ActivityLog
 				return;
 			}
 
-			// Only rows of this kind: anonymous with these statuses, or (null) any row.
-			$ofKind = static function ($query) use ($db, $statuses) {
-				if ($statuses !== null) {
-					$query->where($db->quoteName('user_id') . ' = 0')
-						->where($db->quoteName('status') . ' IN (' . implode(',', array_map([$db, 'quote'], $statuses)) . ')');
-				}
-
-				return $query;
+			// Only rows of this kind.
+			$list   = static fn (array $values): string => '(' . implode(',', array_map([$db, 'quote'], $values)) . ')';
+			$ofKind = static function ($query) use ($db, $kind, $list) {
+				return match ($kind) {
+					'anonymous_info' => $query->where($db->quoteName('user_id') . ' = 0')
+						->where($db->quoteName('status') . ' IN ' . $list(['info', 'success'])),
+					'anonymous_problem' => $query->where($db->quoteName('user_id') . ' = 0')
+						->where($db->quoteName('status') . ' IN ' . $list(['warning', 'error'])),
+					'refused_credential' => $query->where($db->quoteName('status') . ' = ' . $db->quote('warning'))
+						->where($db->quoteName('event') . ' IN ' . $list(self::CREDENTIAL_EVENTS)),
+					'ordinary' => $query->where($db->quoteName('event') . ' NOT IN ' . $list(self::AUDIT_EVENTS)),
+					'any' => $query,
+				};
 			};
 
 			// The newest row that has to go: the $excess-th oldest of this kind,

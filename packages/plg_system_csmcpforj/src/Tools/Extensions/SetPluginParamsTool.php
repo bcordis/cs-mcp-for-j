@@ -78,7 +78,7 @@ final class SetPluginParamsTool extends AbstractTool
 		$allowLocked = (bool) ($arguments['allow_locked'] ?? false);
 
 		$query = $this->db->getQuery(true)
-			->select($this->db->quoteName(['extension_id', 'protected', 'locked', 'params']))
+			->select($this->db->quoteName(['extension_id', 'folder', 'element', 'protected', 'locked', 'params']))
 			->from($this->db->quoteName('#__extensions'))
 			->where($this->db->quoteName('type') . ' = ' . $this->db->quote('plugin'))
 			->where($this->db->quoteName('folder') . ' = ' . $this->db->quote($folder))
@@ -93,8 +93,9 @@ final class SetPluginParamsTool extends AbstractTool
 		// do (read-only mode, logging, OAuth). set_component_params already
 		// refuses com_csmcpforj; without this the same settings could be
 		// changed here. A Safety Vault switch to allow it is planned (#44).
-		// Lower case: the database matches names without regard to case.
-		if (in_array(strtolower($folder), ['system', 'webservices', 'api-authentication'], true) && strtolower($element) === 'csmcpforj') {
+		// The names stored in the row it found, not the ones asked for: the
+		// database matches names without regard to case or accents.
+		if (in_array(strtolower((string) $row['folder']), ['system', 'webservices', 'api-authentication'], true) && strtolower((string) $row['element']) === 'csmcpforj') {
 			return ToolResult::error(
 				'Refusing to change MCP for J\'s own plugin settings through MCP. The AI connects through MCP for J, '
 				. 'so changing these could loosen the limits on what it can do. Change them in the Joomla admin '

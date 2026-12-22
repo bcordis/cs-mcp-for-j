@@ -672,16 +672,18 @@ abstract class AbstractTool implements ToolInterface
 	 * run them in validate(); a tool that calls the model's save() itself
 	 * would skip them (2.17.0 security review).
 	 *
-	 *  - filter="safehtml", "url" or ComponentHelper::filterText (which
-	 *    applies the user's Text Filters from Global Configuration), and
-	 *    subform fields: the form's own filter;
+	 *  - fields with a filter attribute (safehtml, HTML, string, url,
+	 *    ComponentHelper::filterText, which applies the user's Text Filters
+	 *    from Global Configuration...), and subform fields: the form's own
+	 *    filter;
 	 *  - fields with no filter attribute: Joomla's default clean, which strips
 	 *    HTML, as FormField::filter() does for every user, Super Users too;
 	 *  - links in url fields: javascript:, vbscript: and data: are refused,
 	 *    as Joomla's url rule would.
 	 *
-	 * Only on keys the caller sent. The other filters (user_utc, unset, int)
-	 * would change what the tools' arguments mean, so they don't run. Option
+	 * Only on keys the caller sent. The filters in SKIPPED_FILTERS (user_utc,
+	 * unset, int, raw...) would change what the tools' arguments mean, so they
+	 * don't run. Option
 	 * groups sent as JSON text are decoded for the walk and put back as JSON.
 	 * $formContext adds stored values the model needs to pick the right form
 	 * (a module's module and client_id, a menu item's type and link); they

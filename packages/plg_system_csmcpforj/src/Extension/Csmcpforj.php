@@ -682,7 +682,8 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 					// Expired, revoked or unknown: say so in the challenge so
 					// the client refreshes or sends the user to sign in again.
 					ActivityLog::warning('auth', 'auth.token', 'OAuth access token refused at the MCP endpoint: ' . OAuthServer::rejectionReason($bearer), [
-						'user_id' => OAuthServer::rejectionUserId($bearer),
+						// Not in an older component (this plugin updated on its own).
+						'user_id' => method_exists(OAuthServer::class, 'rejectionUserId') ? OAuthServer::rejectionUserId($bearer) : 0,
 						'details' => ['http_method' => $method, 'answer' => '401 invalid_token'],
 					]);
 					$this->sendOAuthChallenge($app, 'invalid_token', 'The access token is invalid or has expired.');
@@ -1132,20 +1133,36 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 	 * User saves MCP for J's Options in the administrator. Any com_config
 	 * request for MCP for J counts, whatever its task is called (Joomla
 	 * accepts several spellings of the same save).
+	 *
+	 * The Permissions tab also stores each change the moment it is made
+	 * (application.store): JSON that names the component as "comp", with
+	 * nothing in the address. That request is refused.
 	 */
 	private function guardPermissionsPost(): void
 	{
 		$app = $this->getApplication();
 
 		if ($app === null || !$app->isClient('administrator')
-			|| strtolower((string) $app->input->getCmd('option')) !== 'com_config'
-			|| strtolower((string) $app->input->getCmd('component')) !== ProtectedOptionsGuard::COMPONENT) {
+			|| strtolower((string) $app->input->getCmd('option')) !== 'com_config') {
 			return;
 		}
 
 		$user = $app->getIdentity();
 
 		if ($user !== null && empty($user->guest) && $user->authorise('core.admin')) {
+			return;
+		}
+
+		// Read as Joomla's own storePermissions() reads it.
+		$comp = strtolower((string) $app->input->json->get('comp'));
+
+		if ($comp === ProtectedOptionsGuard::COMPONENT || str_starts_with($comp, ProtectedOptionsGuard::COMPONENT . '.')) {
+			$this->refusePermissionsStore($app, $user);
+
+			return;
+		}
+
+		if (strtolower((string) $app->input->getCmd('component')) !== ProtectedOptionsGuard::COMPONENT) {
 			return;
 		}
 
@@ -1164,6 +1181,28 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			'user_id' => $user ? (int) $user->id : 0,
 			'details' => ['kept' => ['rules']],
 		]);
+	}
+
+	/** Answer a refused Permissions change the way Joomla's script expects: JSON with the message. */
+	private function refusePermissionsStore(object $app, ?object $user): void
+	{
+		// Nothing below may let the request through: the message and the log
+		// line are extras, closing the application is what refuses it.
+		try {
+			ActivityLog::warning('auth', 'auth.protection_kept', ($user ? (string) $user->username . ' (id ' . (int) $user->id . ')' : 'An unknown user') . ', who is not a Super User, tried to change MCP for J\'s Permissions; they were left unchanged.', [
+				'user_id' => $user ? (int) $user->id : 0,
+				'details' => ['kept' => ['rules']],
+			]);
+
+			$app->enqueueMessage(\Joomla\CMS\Language\Text::_('JERROR_ALERTNOAUTHOR'), 'error');
+			$app->mimeType = 'application/json';
+			$app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+			$app->sendHeaders();
+			echo new \Joomla\CMS\Response\JsonResponse(false);
+		} catch (\Throwable $e) {
+		}
+
+		$app->close();
 	}
 
 	public function onExtensionAfterSave($event): void

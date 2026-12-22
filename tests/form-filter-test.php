@@ -4,9 +4,9 @@
  * The form filters a tool runs before it calls a model's save() itself
  * (AbstractTool::csmcpApplyFormTextFilters(), Security\FormDataFilter).
  * Offline: no Joomla. Checks:
- *  1. which values get the form's own filter, Joomla's default clean (fields
- *     with no filter attribute), no filter at all (user_utc, int, raw...),
- *     and a link check;
+ *  1. which values get the form's own filter (every filter attribute but
+ *     SKIPPED_FILTERS), Joomla's default clean (fields with no filter
+ *     attribute), no filter at all (user_utc, int, raw...), and a link check;
  *  2. fields inside a subform's own form are not walked as top-level fields;
  *  3. option groups sent as JSON text are decoded and put back, unchanged
  *     text byte for byte;
@@ -104,6 +104,31 @@ check(!$has('clean', ['params', 'count']), 'integer filter is not run');
 check(!$has('clean', ['inner']), 'a field inside a subform form is not a top-level field');
 check($has('url', ['link']) && $has('url', ['params', 'moreurl']), 'url-typed and validate="url" fields get the link check');
 check(!$has('clean', ['images', 'image_intro']), 'keys the caller did not send are left out');
+
+// Every filter Joomla's own forms use: run, or skipped on purpose.
+$one = static function (string $filter, mixed $value = 'x'): string {
+	$xml  = simplexml_load_string('<form><field name="f" type="text" filter="' . $filter . '"/></form>');
+	$plan = FormDataFilter::plan($xml, ['f' => $value]);
+
+	return $plan['form'] !== [] ? 'form' : ($plan['clean'] !== [] ? 'clean' : '');
+};
+
+foreach (['html', 'HTML', 'string', 'STRING', 'safehtml', 'url', 'word', 'cmd', 'path', 'tel', 'username', 'trim', 'alnum',
+	'\Joomla\CMS\Component\ComponentHelper::filterText', 'JComponentHelper::filterText',
+	'\Joomla\Component\Languages\Administrator\Helper\LanguagesHelper::filterText', 'some_new_filter'] as $filter) {
+	check($one($filter) === 'form', 'filter="' . $filter . '" runs');
+}
+
+check($one('string', ['a', 'b']) === 'form', 'a list of texts is filtered too');
+check($one('string', 5) === '' && $one('html', null) === '', 'numbers and null are left alone');
+
+foreach (['integer', 'int', 'intval', 'uint', 'UINT', 'intarray', 'float', 'boolean', 'bool', 'unset', 'user_utc', 'server_utc', 'raw', 'rules', 'options', 'option', 'array'] as $filter) {
+	check($one($filter) === '', 'filter="' . $filter . '" is not run');
+}
+
+// A custom field's description, as com_fields' field.xml and group.xml declare it.
+$fieldXml = simplexml_load_string('<form><field name="description" type="textarea" filter="HTML"/><field name="default_value" type="textarea"/></form>');
+check(FormDataFilter::plan($fieldXml, ['description' => '<img src=x onerror=alert(1)>'])['form'] === [['description']], "a custom field's description goes through the form");
 
 // 2. JSON option groups.
 $jsonParams = '{"header_class":"<i>c<\/i>","count":"4"}';
