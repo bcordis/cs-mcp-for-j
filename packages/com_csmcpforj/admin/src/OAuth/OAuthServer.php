@@ -1897,6 +1897,42 @@ final class OAuthServer
 		}
 	}
 
+	/**
+	 * Whether this user's connection from this app is still live: the app is
+	 * not disconnected and at least one of its tokens for the user (access or
+	 * refresh) is neither revoked nor expired. Upload links made over OAuth
+	 * stop working once the app is disconnected or signed out. False on error.
+	 */
+	public static function hasLiveGrant(string $clientId, int $userId): bool
+	{
+		if ($clientId === '' || $userId <= 0) {
+			return false;
+		}
+
+		try {
+			$db  = self::db();
+			$now = self::sqlDate();
+			$n   = (int) $db->setQuery(
+				$db->getQuery(true)
+					->select('COUNT(*)')
+					->from($db->quoteName(self::T_TOKENS, 't'))
+					->join('INNER', $db->quoteName(self::T_CLIENTS, 'c') . ' ON ' . $db->quoteName('c.client_id') . ' = ' . $db->quoteName('t.client_id'))
+					->where($db->quoteName('t.client_id') . ' = :c')
+					->where($db->quoteName('t.user_id') . ' = :u')
+					->where($db->quoteName('t.revoked') . ' = 0')
+					->where($db->quoteName('c.revoked') . ' = 0')
+					->where($db->quoteName('t.expires') . ' > :now')
+					->bind(':c', $clientId)
+					->bind(':u', $userId, ParameterType::INTEGER)
+					->bind(':now', $now)
+			)->loadResult();
+
+			return $n > 0;
+		} catch (\Throwable $e) {
+			return false;
+		}
+	}
+
 	/** Why validateAccessToken() rejected this token, in plain words. */
 	public static function rejectionReason(string $token): string
 	{

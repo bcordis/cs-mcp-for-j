@@ -170,6 +170,21 @@ $s = src($tools . 'Modules/CreateModuleTool.php');
 check(str_contains($s, "'title'    => \$saved !== null ? (string) \$saved : \$data['title'],"), 'create_module returns the saved title');
 check(strpos($s, "->from(\$db->quoteName('#__modules'))") > strpos($s, '$this->saveAdminModel('), 'create_module reads the title after the save');
 
+// Upload links end with the connection: OAuth app named in the link, API token seed in the key.
+$s = src($admin . 'Helper/MediaUploadLink.php');
+check(str_contains($s, "'c' => self::requestOAuthClient((int) \$user->id),"), 'upload link names the OAuth app');
+check(str_contains($s, "!OAuthServer::hasLiveGrant(\$client, (int) \$user->id)"), 'upload link checks the app is still connected');
+$v = substr($s, (int) strpos($s, 'private static function verify('));
+check(strpos($v, 'hash_equals(') < strpos($v, 'hasLiveGrant('), 'upload link: signature checked before the grant lookup');
+check(str_contains($s, ". '|' . self::apiTokenSeed((int) \$user->id), true);"), 'upload link key covers the API token seed');
+check(str_contains($s, "\$db->quote('joomlatoken.token')"), 'upload link reads the joomlatoken seed');
+$o = src($admin . 'OAuth/OAuthServer.php');
+check(str_contains($o, 'public static function hasLiveGrant(string $clientId, int $userId): bool'), 'OAuthServer::hasLiveGrant exists');
+$g = substr($o, (int) strpos($o, 'public static function hasLiveGrant('), 1800);
+foreach (["'t.revoked') . ' = 0'", "'c.revoked') . ' = 0'", "'t.expires') . ' > :now'", "'t.user_id') . ' = :u'"] as $needle) {
+	check(str_contains($g, $needle), "hasLiveGrant checks $needle");
+}
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
