@@ -49,6 +49,20 @@ $s = src($tools . 'PrivateMessages/GetPrivateMessageTool.php');
 check(str_contains($s, "unset(\$row['from_email'])"), 'get_private_message drops from_email');
 check((bool) preg_match("/if \\(!\\\$actor->authorise\\('core\\.admin'\\)\\) \\{\\s*unset\\(\\\$row\\['from_email'\\]\\)/", $s), 'get_private_message keeps from_email for Super Users only');
 
+// Template style + file writes: the com_templates screen's permissions.
+foreach ([
+	'Templates/UpdateTemplateStyleTool.php'     => "'core.edit', 'com_templates'",
+	'Templates/SetDefaultTemplateStyleTool.php' => "'core.edit.state', 'com_templates'",
+	'Templates/WriteTemplateFileTool.php'       => "'core.edit', 'com_templates'",
+] as $file => $needle) {
+	$s = src($tools . $file);
+	check(str_contains($s, 'use CoreAclTrait;'), "$file uses CoreAclTrait");
+	check(str_contains($s, '$this->requireCoreAction($actor, ' . $needle), "$file asks for $needle");
+	// The check runs before anything is read or written.
+	$run = substr($s, (int) strpos($s, 'protected function run('));
+	check(strpos($run, 'requireCoreAction') < strpos($run, '$this->db') || !str_contains($run, '$this->db'), "$file checks first");
+}
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

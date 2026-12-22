@@ -14,6 +14,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Templates;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 use Joomla\Registry\Registry;
 
@@ -63,6 +64,8 @@ use Joomla\Registry\Registry;
  */
 final class UpdateTemplateStyleTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'update_template_style'; }
 
 	public function getDescription(): string
@@ -114,6 +117,9 @@ final class UpdateTemplateStyleTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		// Joomla's Style edit screen: Access Administration Interface + Edit on com_templates.
+		$this->requireCoreAction($actor, 'core.edit', 'com_templates', 'edit template styles');
+
 		$id = $this->requirePositiveInt($arguments, 'id');
 
 		$query = $this->db->getQuery(true)
