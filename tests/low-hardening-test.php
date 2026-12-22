@@ -29,6 +29,15 @@ function src(string $rel): string
 	return str_replace("\r\n", "\n", (string) file_get_contents($path));
 }
 
+/** Both texts are present and $first comes before $second. */
+function before(string $haystack, string $first, string $second): bool
+{
+	$a = strpos($haystack, $first);
+	$b = strpos($haystack, $second);
+
+	return $a !== false && $b !== false && $a < $b;
+}
+
 function check(bool $ok, string $what): void
 {
 	global $pass, $fail;
@@ -60,7 +69,7 @@ foreach ([
 	check(str_contains($s, '$this->requireCoreAction($actor, ' . $needle), "$file asks for $needle");
 	// The check runs before anything is read or written.
 	$run = substr($s, (int) strpos($s, 'protected function run('));
-	check(strpos($run, 'requireCoreAction') < strpos($run, '$this->db') || !str_contains($run, '$this->db'), "$file checks first");
+	check(str_contains($run, 'requireCoreAction') && (before($run, 'requireCoreAction', '$this->db') || !str_contains($run, '$this->db')), "$file checks first");
 }
 
 // install_extension: https only, public hosts only (SafeFetch::publicAddresses()).
@@ -82,7 +91,7 @@ check($sf::publicAddresses('8.8.8.8') === ['8.8.8.8'], 'publicAddresses keeps a 
 $s = src($tools . 'Extensions/InstallExtensionTool.php');
 check(str_contains($s, "\$scheme !== 'https'"), 'install_extension: https only');
 check(str_contains($s, 'SafeFetch::publicAddresses('), 'install_extension: public host check');
-check(strpos($s, 'SafeFetch::publicAddresses(') < strpos($s, 'InstallerHelper::downloadPackage('), 'install_extension: host checked before download');
+check(before($s, 'SafeFetch::publicAddresses(', 'InstallerHelper::downloadPackage('), 'install_extension: host checked before download');
 check(str_contains(src($admin . 'Helper/SafeFetch.php'), '$ips  = self::publicAddresses($host);'), 'SafeFetch downloads use the same check');
 
 // get_user include_profile: other plugins' credentials are redacted.
@@ -152,13 +161,13 @@ $s = src($admin . 'Controller/SupportController.php');
 check(str_contains($s, "htmlspecialchars((string) \$e->getMessage(), ENT_QUOTES, 'UTF-8')"), 'support: mailer exception escaped');
 $s = src($admin . 'Controller/CatalogController.php');
 check(substr_count($s, "htmlspecialchars((string) \$row['element'], ENT_QUOTES, 'UTF-8')") === 3, 'catalog: element escaped in toggle + uninstall messages');
-check(!preg_match('/setMessage\([^;]*getMessage\(\)\)/', implode('', array_map('src', [$admin . 'Controller/DashboardController.php', $admin . 'Controller/SupportController.php', $admin . 'Controller/CatalogController.php']))), 'no raw exception text in setMessage');
+check(!preg_match('/(setMessage|enqueueMessage)\([^;]*(?<!\(string\) )\$e->getMessage\(\)/', implode('', array_map('src', [$admin . 'Controller/DashboardController.php', $admin . 'Controller/SupportController.php', $admin . 'Controller/CatalogController.php']))), 'no raw exception text in setMessage');
 
 // JSON-RPC batches: at most MAX_BATCH messages, empty batches refused.
 $s = src($admin . 'MCP/Server.php');
 check(str_contains($s, 'private const MAX_BATCH = 10;'), 'Server: MAX_BATCH = 10');
 $h = substr($s, (int) strpos($s, 'public function handle(mixed $message)'));
-check(strpos($h, 'count($message) > self::MAX_BATCH') < strpos($h, 'foreach ($message as $sub)'), 'Server: batch size checked before any message runs');
+check(before($h, 'count($message) > self::MAX_BATCH', 'foreach ($message as $sub)'), 'Server: batch size checked before any message runs');
 check(str_contains($h, "\$message === [] || count(\$message) > self::MAX_BATCH"), 'Server: empty batch refused');
 
 // OAuth token check before sign-in: a database error means "not valid".
@@ -168,14 +177,14 @@ check((bool) preg_match('/try \{\s*self::\$validated\[\$token\] = self::doValida
 // create_module answers with the title as saved.
 $s = src($tools . 'Modules/CreateModuleTool.php');
 check(str_contains($s, "'title'    => \$saved !== null ? (string) \$saved : \$data['title'],"), 'create_module returns the saved title');
-check(strpos($s, "->from(\$db->quoteName('#__modules'))") > strpos($s, '$this->saveAdminModel('), 'create_module reads the title after the save');
+check(before($s, '$this->saveAdminModel(', "->from(\$db->quoteName('#__modules'))"), 'create_module reads the title after the save');
 
 // Upload links end with the connection: OAuth app named in the link, API token seed in the key.
 $s = src($admin . 'Helper/MediaUploadLink.php');
 check(str_contains($s, "'c' => self::requestOAuthClient((int) \$user->id),"), 'upload link names the OAuth app');
 check(str_contains($s, "!OAuthServer::hasLiveGrant(\$client, (int) \$user->id)"), 'upload link checks the app is still connected');
 $v = substr($s, (int) strpos($s, 'private static function verify('));
-check(strpos($v, 'hash_equals(') < strpos($v, 'hasLiveGrant('), 'upload link: signature checked before the grant lookup');
+check(before($v, 'hash_equals(', 'hasLiveGrant('), 'upload link: signature checked before the grant lookup');
 check(str_contains($s, ". '|' . self::apiTokenSeed((int) \$user->id), true);"), 'upload link key covers the API token seed');
 check(str_contains($s, "\$db->quote('joomlatoken.token')"), 'upload link reads the joomlatoken seed');
 $o = src($admin . 'OAuth/OAuthServer.php');
@@ -222,9 +231,9 @@ $s = src($admin . 'Controller/LogsController.php');
 check(str_contains($s, "private const AUDIT_EVENTS = ['auth.protection%', 'protections.%'];"), 'logs: audit event patterns');
 $d = substr($s, (int) strpos($s, 'public function delete()'), 2500);
 check((bool) preg_match("/if \\(!self::isSuperUser\\(\\)\\) \\{\\s*foreach \\(self::AUDIT_EVENTS as \\\$pattern\\) \\{\\s*\\\$query->where\\(\\\$db->quoteName\\('event'\\) \\. ' NOT LIKE '/", $d), 'logs: delete keeps audit rows for non-Super Users');
-check(strpos($d, 'AUDIT_EVENTS') < strpos($d, '->execute()'), 'logs: audit filter added before the delete runs');
+check(before($d, 'AUDIT_EVENTS', '->execute()'), 'logs: audit filter added before the delete runs');
 $p = substr($s, (int) strpos($s, 'public function purge()'), 900);
-check(str_contains($p, 'if (!self::isSuperUser()) {') && strpos($p, 'isSuperUser') < strpos($p, 'TRUNCATE'), 'logs: Clear All needs a Super User');
+check(str_contains($p, 'if (!self::isSuperUser()) {') && before($p, 'isSuperUser', 'TRUNCATE'), 'logs: Clear All needs a Super User');
 check(str_contains($s, "return \$user !== null && \$user->authorise('core.admin');"), 'logs: isSuperUser = global core.admin');
 check(str_contains(src($admin . 'View/Logs/HtmlView.php'), "if (\$user->authorise('core.admin')) {\n\t\t\t\t\t\$toolbar->popupButton('clear-all'"), 'logs: Clear All button for Super Users only');
 
@@ -244,7 +253,7 @@ foreach ([
 ] as $file => $needle) {
 	$s = src($tools . $file);
 	check(str_contains($s, $needle), "$file filters before saving");
-	check(str_starts_with($file, 'Scheduled') ? strpos($s, $needle) < strpos($s, '$model->save($data)') : !str_contains($s, '$model->save($data)'), "$file has no unfiltered save");
+	check(str_starts_with($file, 'Scheduled') ? before($s, $needle, '$model->save($data)') : !str_contains($s, '$model->save($data)'), "$file has no unfiltered save");
 }
 
 // Options: the Install extensions switch names every tool it allows, in every language.
@@ -263,7 +272,7 @@ $s = src($tools . 'Fields/SetFieldValueTool.php');
 check(str_contains($s, "\$this->db->quoteName(['g.state', 'g.access'], ['group_state', 'group_access'])"), 'field value: loads the group state + access');
 check(str_contains($s, "(int) \$field['state'] !== 1"), 'field value: unpublished field refused');
 check(str_contains($s, "(int) \$field['group_state'] !== 1 || !in_array((int) \$field['group_access'], \$levels, true)"), 'field value: hidden group refused');
-check(strpos($s, "\$field['group_state'] !== 1") < strpos($s, '$this->requireCanEditFieldItem('), 'field value: checked before the item');
+check(before($s, "\$field['group_state'] !== 1", '$this->requireCanEditFieldItem('), 'field value: checked before the item');
 
 // Read rule: a legacy 0000-00-00 Finish Publishing date is open in lists as in single reads.
 $s = src($tools . 'ReadAccessTrait.php');
