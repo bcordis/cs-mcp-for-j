@@ -24,6 +24,7 @@ $tests = [
 	'oauth-diagnostics-test.php',
 	'mcp-endpoint-path-test.php',
 	'form-filter-test.php',
+	'core-acl-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);
