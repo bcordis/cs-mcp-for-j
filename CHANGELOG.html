@@ -4,7 +4,7 @@
 <p><strong>The Logs no longer keep the text an AI app sends to a tool.</strong></p>
 <h3>🔒 Security</h3>
 <ul>
-<li><strong>Private text stays out of the Logs.</strong> Components → MCP for J → Logs used to store what an AI app sent to a tool, up to 300 characters per value, and error messages in full. Only values named like a password, token or key were hidden. So a name, a note or a customer's message could be read there by someone who looks after MCP for J but may not see it elsewhere on the site. Now the Logs keep the tool, record ids, choices and yes/no values, the length of any text, and for an error what kind of problem it was. The same goes for the names of uploaded files and for requests that aren't valid JSON. This covers every tool, add-ons included, without updating the add-ons.
+<li><strong>Private text stays out of the Logs.</strong> Components → MCP for J → Logs used to store what an AI app sent to a tool, up to 300 characters per value, and error messages in full. Only values named like a password, token or key were hidden. So a name, a note or a customer's message could be read there by someone who looks after MCP for J but may not see it elsewhere on the site. Now the Logs keep the tool, record ids, choices and yes/no values, the length of any text, and for an error what kind of problem it was and where in the code it came up. The same goes for the names of uploaded files and for requests that aren't valid JSON. This covers every tool, add-ons included, without updating the add-ons.
 <ul>
 <li><strong>New setting:</strong> Options → Logging → <strong>Tool call details</strong>. "Without private text" is the default. "Everything, including text" stores text again, for while you track down a problem; only a Super User can change it, and an AI app can't.</li>
 <li>⚠️ <strong>After the update:</strong> entries already in the log keep their text until they expire (30 days by default). To remove them now, use <strong>Clear All</strong> on the Logs screen.</li>
@@ -14,11 +14,11 @@
 </ul>
 <h3>🐛 Fixed</h3>
 <ul>
-<li><strong>The Logs show what <code>set_mcp_for_j_options</code> changed</strong>, from which value to which.</li>
+<li><strong>The Logs show what <code>set_mcp_for_j_options</code> and <code>set_global_configuration</code> changed</strong>: which settings, and from which value to which for choices, switches and numbers.</li>
 </ul>
 <h3>🚀 Added</h3>
 <ul>
-<li><strong>For add-on developers:</strong> a tool can name arguments the Logs may keep (<code>getLoggableArguments()</code>) or must leave out (<code>getPrivateArguments()</code>) (<a href="https://github.com/cybersalt/cs-mcp-for-j/blob/main/docs/ADDON-DEVELOPMENT.md">docs</a>).</li>
+<li><strong>For add-on developers:</strong> a tool can name arguments the Logs may keep (<code>getLoggableArguments()</code>), must leave out (<code>getPrivateArguments()</code>) or may keep the setting names of (<code>getSettingsArguments()</code>) (<a href="https://github.com/cybersalt/cs-mcp-for-j/blob/main/docs/ADDON-DEVELOPMENT.md">docs</a>).</li>
 </ul>
 <h2>🚀 Version 2.19.0 (December 22, 2026)</h2>
 <p><strong>Restricted tools switch themselves off after a set time, MCP for J's protection settings are hardened for saves through Joomla's web services API, several checks are tightened, connections that sign in with OAuth no longer drop when the app renews twice, and a new Diagnostics page shows why a connection stops working.</strong> The OAuth fix and the Diagnostics page were prompted by Brent Cordis's report that OAuth "breaks or refuses to work at some point". Thank you, Brent.</p>

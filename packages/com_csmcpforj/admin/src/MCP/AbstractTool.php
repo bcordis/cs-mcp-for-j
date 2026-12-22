@@ -41,7 +41,7 @@ abstract class AbstractTool implements ToolInterface
 			// ErrorText keeps SQL, the table prefix and server paths away from
 			// non-Super-Users and logs the full exception when it hides anything.
 			return ToolResult::error($this->getName() . ' failed: '
-				. ErrorText::forClient($e, $actor, 'tools/call', ['subject' => $this->getName()]));
+				. ErrorText::forClient($e, $actor, 'tools/call', ['subject' => $this->getName()]), $e);
 		}
 	}
 

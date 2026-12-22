@@ -62,6 +62,12 @@ final class Server
 	 */
 	public const SERVER_VERSION           = 'unknown';
 
+	/** A tool's or prompt's own code is running: what it throws may repeat what the app sent. */
+	private bool $running = false;
+
+	/** Where the last tool error was made, for the Logs. */
+	private string $madeAt = '';
+
 	/** @var array<int, string> */
 	private array $categoryFilter;
 
@@ -75,9 +81,6 @@ final class Server
 	 * access); null means no limit. Applied to tools/list and tools/call alike,
 	 * like the other two filters.
 	 */
-	/** A prompt's own code is running: what it throws may repeat what the app sent. */
-	private bool $running = false;
-
 	public function __construct(
 		private readonly ToolRegistry $registry,
 		private readonly User $actor,
@@ -127,6 +130,7 @@ final class Server
 
 		$started = hrtime(true);
 		$this->running = false;
+		$this->madeAt  = '';
 
 		if ($method === 'tools/call' || $method === 'prompts/get') {
 			ActivityLog::beginCall();
@@ -160,7 +164,7 @@ final class Server
 			// Claude Code send server/discover on every connect) and carry on
 			// when told "method not found", so that is not a problem worth a warning.
 			if ($e->getCode() === -32601) {
-				ActivityLog::info('mcp', CallPrivacy::name($method), 'The app asked for "' . CallPrivacy::name($method)
+				ActivityLog::info('mcp', CallPrivacy::method($method), 'The app asked for "' . CallPrivacy::method($method)
 					. '", which this server does not offer. It was told so (method not found); apps carry on normally.',
 					$this->logContext($method, $params, $started, ['jsonrpc_error' => $e->getCode()]));
 			} else {
@@ -356,6 +360,15 @@ final class Server
 		return $this->callTool($inner, $innerArgs);
 	}
 
+	private function execute(ToolInterface $tool, array $arguments): array
+	{
+		$this->running = true;
+		$result        = $tool->execute($arguments, $this->actor);
+		$this->madeAt  = $result->isError ? $result->madeAt : '';
+
+		return $result->toArray();
+	}
+
 	private function callTool(string $name, array $arguments): array
 	{
 		$tool = $this->registry->get($name);
@@ -405,7 +418,7 @@ final class Server
 				throw new McpException(-32002, RestrictedTools::refusal($tool, $this->actor));
 			}
 
-			$result = $tool->execute($arguments, $this->actor)->toArray();
+			$result = $this->execute($tool, $arguments);
 
 			ActivityLog::warning('mcp', 'restricted', 'Restricted tool ' . $name . ' (' . $privilege . ') was used by ' . $this->actor->username
 				. (empty($result['isError']) ? '.' : ' and returned an error.'), [
@@ -419,7 +432,7 @@ final class Server
 			return $result;
 		}
 
-		return $tool->execute($arguments, $this->actor)->toArray();
+		return $this->execute($tool, $arguments);
 	}
 
 	private function handlePromptsList(): array
@@ -536,8 +549,8 @@ final class Server
 			$text = (string) ($result['content'][0]['text'] ?? '');
 
 			ActivityLog::warning('mcp', 'tools/call', $this->describeCall($method, $params) . ' returned an error: '
-				. (ActivityLog::keepsText() ? mb_substr($text, 0, 300) : CallPrivacy::reason($text, $this->schemaOf($params))),
-				$this->logContext($method, $params, $started, $this->answerForLog($text)));
+				. (ActivityLog::keepsText() ? CallPrivacy::maskSecrets(mb_substr($text, 0, 300)) : CallPrivacy::reason($text, $this->schemaOf($params))),
+				$this->logContext($method, $params, $started, $this->answerForLog($text) + ($this->madeAt === '' ? [] : ['made_at' => $this->madeAt])));
 
 			return;
 		}
@@ -598,12 +611,12 @@ final class Server
 
 	/**
 	 * MCP for J's own refusals say which rule applied and are kept, apart from
-	 * a made-up tool name in them. What a running prompt throws is its text.
+	 * a made-up tool name in them. What a running tool or prompt throws is its text.
 	 */
 	private function refusalForLog(McpException $e, string $method, mixed $params): string
 	{
 		if (ActivityLog::keepsText()) {
-			return $e->getMessage();
+			return CallPrivacy::maskSecrets($e->getMessage());
 		}
 
 		if ($this->running) {
@@ -643,11 +656,12 @@ final class Server
 				$arguments,
 				$tool->getInputSchema(),
 				method_exists($tool, 'getLoggableArguments') ? (array) $tool->getLoggableArguments() : [],
-				method_exists($tool, 'getPrivateArguments') ? (array) $tool->getPrivateArguments() : []
+				method_exists($tool, 'getPrivateArguments') ? (array) $tool->getPrivateArguments() : [],
+				method_exists($tool, 'getSettingsArguments') ? (array) $tool->getSettingsArguments() : []
 			);
 		} catch (Throwable $e) {
-			// A broken schema must not cost the entry, nor let text through.
-			return CallPrivacy::summarise($arguments);
+			// A broken tool must not cost the entry, nor let through what it wants left out.
+			return ['…' => \count($arguments) . ' arguments, not stored: the tool could not describe them'];
 		}
 	}
 

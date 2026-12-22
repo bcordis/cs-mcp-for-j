@@ -102,8 +102,8 @@ final class ActivityLog
 	/** Merged into every entry written during this request (e.g. the OAuth app). */
 	private static array $requestContext = [];
 
-	/** A tool or prompt is running. */
-	private static bool $inCall = false;
+	/** Tools or prompts running, one inside the other. */
+	private static int $inCall = 0;
 
 	public static function success(string $source, string $event, string $summary, array $context = []): void
 	{
@@ -129,8 +129,14 @@ final class ActivityLog
 	public static function exception(string $source, string $event, \Throwable $e, array $context = []): void
 	{
 		// 'private' => true: outside a call, but the message can still hold what a person sent.
-		if ((self::$inCall || !empty($context['private'])) && !self::keepsText()) {
-			$where              = CallPrivacy::exception($e, defined('JPATH_ROOT') ? JPATH_ROOT : '');
+		if ((self::$inCall > 0 || !empty($context['private'])) && !self::keepsText()) {
+			$where = CallPrivacy::exception($e, defined('JPATH_ROOT') ? JPATH_ROOT : '');
+
+			if (empty($context['no_private_text'])) {
+				$context['details'] = [];
+				$context['subject'] = CallPrivacy::name((string) ($context['subject'] ?? ''));
+			}
+
 			$context['details'] = (is_array($context['details'] ?? null) ? $context['details'] : []) + ['exception' => $where];
 
 			self::write('error', $source, $event, $where['class'] . ': ' . $where['reason'], ['no_private_text' => true] + $context);
@@ -143,7 +149,7 @@ final class ActivityLog
 			['exception' => self::describeThrowable($e)]
 		);
 
-		self::write('error', $source, $event, get_class($e) . ': ' . $e->getMessage(), $context);
+		self::write('error', $source, $event, get_class($e) . ': ' . CallPrivacy::maskSecrets($e->getMessage()), $context);
 	}
 
 	/**
@@ -161,12 +167,12 @@ final class ActivityLog
 	 */
 	public static function beginCall(): void
 	{
-		self::$inCall = true;
+		self::$inCall++;
 	}
 
 	public static function endCall(): void
 	{
-		self::$inCall = false;
+		self::$inCall = max(0, self::$inCall - 1);
 	}
 
 	/** Options → Logging → Tool call details: store text as well? Off by default. */
@@ -237,14 +243,14 @@ final class ActivityLog
 
 		$out = [
 			'class'   => get_class($e),
-			'message' => $e->getMessage(),
+			'message' => CallPrivacy::maskSecrets($e->getMessage()),
 			'code'    => $e->getCode(),
 			'at'      => $rel($e->getFile()) . ':' . $e->getLine(),
 			'trace'   => mb_substr(str_replace($root, '', $e->getTraceAsString()), 0, 8000),
 		];
 
 		if ($e->getPrevious() !== null) {
-			$out['previous'] = get_class($e->getPrevious()) . ': ' . $e->getPrevious()->getMessage()
+			$out['previous'] = get_class($e->getPrevious()) . ': ' . CallPrivacy::maskSecrets($e->getPrevious()->getMessage())
 				. ' at ' . $rel($e->getPrevious()->getFile()) . ':' . $e->getPrevious()->getLine();
 		}
 
@@ -267,7 +273,7 @@ final class ActivityLog
 		$details = $context['details'] ?? null;
 
 		// MCP for J's own audit entries (who changed which protection) stay as they are.
-		if (self::$inCall && empty($context['no_private_text']) && $source !== 'auth'
+		if (self::$inCall > 0 && empty($context['no_private_text']) && $source !== 'auth'
 			&& !in_array($event, self::AUDIT_EVENTS, true) && !self::keepsText()) {
 			$summary            = 'Entry written by a tool: ' . CallPrivacy::reason($summary);
 			$details            = null;

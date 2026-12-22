@@ -5,16 +5,16 @@
 **The Logs no longer keep the text an AI app sends to a tool.**
 
 ### 🔒 Security
-- **Private text stays out of the Logs.** Components → MCP for J → Logs used to store what an AI app sent to a tool, up to 300 characters per value, and error messages in full. Only values named like a password, token or key were hidden. So a name, a note or a customer's message could be read there by someone who looks after MCP for J but may not see it elsewhere on the site. Now the Logs keep the tool, record ids, choices and yes/no values, the length of any text, and for an error what kind of problem it was. The same goes for the names of uploaded files and for requests that aren't valid JSON. This covers every tool, add-ons included, without updating the add-ons.
+- **Private text stays out of the Logs.** Components → MCP for J → Logs used to store what an AI app sent to a tool, up to 300 characters per value, and error messages in full. Only values named like a password, token or key were hidden. So a name, a note or a customer's message could be read there by someone who looks after MCP for J but may not see it elsewhere on the site. Now the Logs keep the tool, record ids, choices and yes/no values, the length of any text, and for an error what kind of problem it was and where in the code it came up. The same goes for the names of uploaded files and for requests that aren't valid JSON. This covers every tool, add-ons included, without updating the add-ons.
   - **New setting:** Options → Logging → **Tool call details**. "Without private text" is the default. "Everything, including text" stores text again, for while you track down a problem; only a Super User can change it, and an AI app can't.
   - ⚠️ **After the update:** entries already in the log keep their text until they expire (30 days by default). To remove them now, use **Clear All** on the Logs screen.
   - Record ids and choices are still stored. An add-on can leave out the ones that say something private together.
 
 ### 🐛 Fixed
-- **The Logs show what `set_mcp_for_j_options` changed**, from which value to which.
+- **The Logs show what `set_mcp_for_j_options` and `set_global_configuration` changed**: which settings, and from which value to which for choices, switches and numbers.
 
 ### 🚀 Added
-- **For add-on developers:** a tool can name arguments the Logs may keep (`getLoggableArguments()`) or must leave out (`getPrivateArguments()`) ([docs](docs/ADDON-DEVELOPMENT.md)).
+- **For add-on developers:** a tool can name arguments the Logs may keep (`getLoggableArguments()`), must leave out (`getPrivateArguments()`) or may keep the setting names of (`getSettingsArguments()`) ([docs](docs/ADDON-DEVELOPMENT.md)).
 
 ## 🚀 Version 2.19.0 (December 22, 2026)
 

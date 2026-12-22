@@ -167,12 +167,20 @@ namespace {
 
 	$told = CallPrivacy::summarise([
 		'url' => 'https://me:pw@dl.example.test/a/pkg_x.zip?dlid=abc123#x', 'token' => 'abc', 'leave_type_id' => 3, 'employee_id' => 42,
-		'settings' => ['sitename' => 'My site', 'smtppass' => 'hunter2', 'debug' => false, 'smtpport' => 465],
-	], [], ['url', 'token', 'settings'], ['leave_type_id']);
+		'rows' => [['employee_id' => 43, 'leave_type_id' => 3]],
+		'settings' => ['sitename' => 'My site', 'redis_server_auth' => 'hunter2', 'debug' => false, 'smtpport' => 465, 'Zelda Privtest' => 'is pregnant', 'more' => ['Smith' => 1]],
+	], ['properties' => ['rows' => ['items' => ['properties' => ['employee_id' => [], 'leave_type_id' => []]]]]], ['url', 'token'], ['leave_type_id'], ['settings']);
 	$check($told['url'] === 'https://dl.example.test/a/pkg_x.zip?…', 'declared: an address keeps its path, not its login or query');
 	$check($told['token'] === '[redacted]', 'declared: a tool can\'t declare a secret harmless');
 	$check($told['leave_type_id'] === '[private]' && $told['employee_id'] === 42, 'declared: a private argument stays out');
-	$check($told['settings'] === ['sitename' => 'My site', 'smtppass' => '[redacted]', 'debug' => false, 'smtpport' => 465], 'declared: covers what is inside an object, secrets apart');
+	$check($told['rows'] === [['employee_id' => 43, 'leave_type_id' => '[private]']], 'declared: a private argument stays out inside lists too');
+	$check($told['settings'] === ['sitename' => '[text, 7 characters]', 'redis_server_auth' => '[redacted]', 'debug' => false, 'smtpport' => '[number]',
+		'[name 5, 14 characters]' => '[text, 11 characters]', 'more' => ['[name 1, 5 characters]' => '[number]']], 'declared: of settings the names stay, not the text → ' . $plain($told['settings']));
+
+	foreach ([' https://me:pw@dl.example.test/a.zip?dlid=abc' => 'https://dl.example.test/a.zip?…', 'me:pw@dl.example.test/a.zip?dlid=abc' => 'dl.example.test/a.zip?…',
+		'//u:p@h.test/x' => '//h.test/x', 'com_content/article/default.php' => 'com_content/article/default.php'] as $given => $kept) {
+		$check(CallPrivacy::summarise(['url' => $given], [], ['url'])['url'] === $kept, 'declared: ' . $kept);
+	}
 
 	// ---- 2. reason() and exception() ----
 
@@ -235,12 +243,18 @@ namespace {
 		$check(!str_contains($plain(CallPrivacy::exception($e)), 'Anna'), 'exception: other PHP messages can hold values and stay out');
 	}
 
-	$check(CallPrivacy::name('list_articles') === 'list_articles' && CallPrivacy::name('server/discover') === 'server/discover', 'name: a tool or method name stays');
+	$check(!str_contains(CallPrivacy::reason('Call (416) 555-0123 now'), 'status'), 'reason: a phone number is no status');
+	$check(CallPrivacy::name('list_articles') === 'list_articles' && CallPrivacy::method('server/discover') === 'server/discover', 'name: a tool or method name stays');
+	$check(CallPrivacy::name('anna-smith-is-pregnant') === '[name, 22 characters]' && CallPrivacy::method('anna-smith') === '[name, 10 characters]', 'name: words with hyphens don\'t');
 	$check(CallPrivacy::name('Anna Smith is ill') === '[name, 17 characters]', 'name: anything else doesn\'t');
 	$check(CallPrivacy::file('images/Zelda-Privtest.sick/note.PDF') === '….pdf' && CallPrivacy::file('images/a.Anna Smith') === '….?', 'file: only the extension');
 
 	$masked = CallPrivacy::maskSecrets('{"password":"hunter2","note":"x","api_key" : "k1","url":"https://a.test/?dlid=abc123&x=1","token":"cut o');
 	$check(!preg_match('/hunter2|k1|abc123|cut o/', $masked) && str_contains($masked, '"note":"x"') && str_contains($masked, 'x=1'), 'maskSecrets: → ' . $masked);
+
+	foreach (['{"name":"x","arguments":"{\\"password\\":\\"hunter2\\",\\"note\\":\\"x\\"}"}', '{"pin_token": 48151623}', 'Authorization: Bearer hunter2hunter2', 'ftp://me:hunter2@h.test/'] as $text) {
+		$check(!preg_match('/hunter2|48151623/', CallPrivacy::maskSecrets($text)), 'maskSecrets: → ' . CallPrivacy::maskSecrets($text));
+	}
 
 	// ---- 3. ActivityLog ----
 
@@ -267,6 +281,12 @@ namespace {
 	$check(!preg_match('/wrist|Anna/', $last()) && str_contains($last(), 'not found'), 'log: an entry an add-on writes during a call loses its text');
 	ActivityLog::exception('mcp', 'tools/call', $e = new \RuntimeException('Broken wrist'), $me + ['subject' => 'x']);
 	$check(!str_contains($last(), 'wrist') && str_contains($last(), 'RuntimeException') && str_contains($last(), 'call-privacy-test.php'), 'log: an exception during a call says where, not what');
+	ActivityLog::exception('mcp', 'tools/call', $e, $me + ['subject' => 'Anna Smith', 'details' => ['note' => 'Broken wrist']]);
+	$check(!preg_match('/wrist|Anna/', $last()), 'log: an exception keeps no subject or details of its writer');
+	ActivityLog::beginCall();
+	ActivityLog::endCall();
+	ActivityLog::info('mcp', 'addon.note', 'Broken wrist', $me);
+	$check(!str_contains($last(), 'wrist'), 'log: a call inside a call doesn\'t end the protection');
 	ActivityLog::warning('mcp', 'tools/call', 'x returned an error: not found', $me + ['no_private_text' => true, 'details' => ['arguments' => ['id' => 7]]]);
 	$check(str_contains($last(), 'x returned an error') && preg_match('/id\W+7/', $last()) === 1, 'log: an entry marked as harmless is stored as written');
 	ActivityLog::warning('mcp', 'restricted.switched_on', 'Restricted tools: "Install extensions" was switched on by tim', $me);
@@ -298,6 +318,15 @@ namespace {
 	$check(substr_count($server, 'ActivityLog::redact(') === 1, 'Server: raw arguments reach the log only through argumentsForLog()');
 	$check(preg_match('/ActivityLog::beginCall\(\);.{0,200}finally \{\s+ActivityLog::endCall\(\)/s', $server) === 1, 'Server: every call is closed again');
 	$check(str_contains($server, "\$method === 'tools/call' || \$method === 'prompts/get'"), 'Server: prompts are covered too');
+	$check(substr_count($server, '$tool->execute(') === 1 && preg_match('/\$this->running = true;\s+\$result\s+= \$tool->execute\(/', $server) === 1, 'Server: what a running tool throws is its text');
+	$config = (string) file_get_contents($tools . '/GlobalConfiguration/SetGlobalConfigurationTool.php');
+	$check(!str_contains($config, 'getLoggableArguments') && str_contains($config, "'global_config.changed'"), 'Global Configuration: says what changed, not what was sent');
+
+	require $admin . '/src/MCP/ToolResult.php';
+	$made = \Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult::error('Anna is ill');
+	$check(str_starts_with($made->madeAt, 'call-privacy-test.php:') && $made->isError && !str_contains($plain($made->toArray()), 'call-privacy'), 'ToolResult: knows where an error was made, the app isn\'t told');
+	$made = \Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult::error('x', $e);
+	$check($made->madeAt === basename($e->getFile()) . ':' . $e->getLine(), 'ToolResult: or where the exception came from');
 	$check(substr_count($server, '$e->getMessage(),') <= 1 && !str_contains($server, "' refused: ' . \$e->getMessage()"), 'Server: no exception text goes straight into an entry');
 	$check(preg_match_all('/mb_substr\(\$text, 0, \d+\)/', $server) === 2 && substr_count($server, 'ActivityLog::keepsText()') >= 4, 'Server: answers are stored only when text is kept');
 

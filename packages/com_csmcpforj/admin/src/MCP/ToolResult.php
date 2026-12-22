@@ -15,10 +15,13 @@ final class ToolResult
 {
 	/**
 	 * @param array<int, array<string, mixed>> $content MCP content blocks
+	 * @param string $madeAt Where in the code an error was made ("SetTool.php:81"), for the Logs, which
+	 *                       don't store its text. Never sent to the app.
 	 */
 	public function __construct(
 		public readonly array $content,
-		public readonly bool $isError = false
+		public readonly bool $isError = false,
+		public readonly string $madeAt = ''
 	) {}
 
 	public static function text(string $text, bool $isError = false): self
@@ -37,9 +40,11 @@ final class ToolResult
 		);
 	}
 
-	public static function error(string $message): self
+	public static function error(string $message, ?\Throwable $from = null): self
 	{
-		return self::text($message, true);
+		$at = $from !== null ? ['file' => $from->getFile(), 'line' => $from->getLine()] : (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 1)[0] ?? []);
+
+		return new self([['type' => 'text', 'text' => $message]], true, isset($at['file']) ? basename((string) $at['file']) . ':' . ($at['line'] ?? 0) : '');
 	}
 
 	public function toArray(): array

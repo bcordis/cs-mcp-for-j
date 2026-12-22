@@ -102,6 +102,9 @@ final class UpdateMenuItemTool extends AbstractTool
 
 	public function getRequiredPermission(): string { return 'write'; }
 
+	/** The log keeps the names of the settings, not their text. */
+	public function getSettingsArguments(): array { return ['params', 'params_set']; }
+
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		// #61: an argument the tool doesn't know (e.g. a misspelt params key) was
