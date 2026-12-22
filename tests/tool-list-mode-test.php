@@ -205,6 +205,24 @@ namespace {
 	$check('present target and core tools kept', !isset($missing['csmcpforjakeebabackup']));
 	$check('no catalog → nothing left out', AddonTargets::missing($fakeTools, [], []) === []);
 
+	// A plugin entry whose folder is missing from the catalog.
+	eval('namespace Cybersalt\\Plugin\\System\\Csmcpforjnofolder\\Tools; final class FakeTool {}');
+	$plain   = ['list_it' => new \Cybersalt\Plugin\System\Csmcpforjnofolder\Tools\FakeTool()];
+	$entry   = static fn (array $target): array => AddonTargets::fromCatalog([['name' => 'Add-on', 'addon_extension' => ['element' => 'csmcpforjnofolder'], 'target_extension' => $target]]);
+	$gap     = $entry(['type' => 'plugin', 'element' => 'someplugin']);
+	$full    = $entry(['type' => 'plugin', 'folder' => 'system', 'element' => 'someplugin']);
+	$on      = static fn (string $type, string $folder, string $element): array => [AddonTargets::key(['type' => $type, 'folder' => $folder, 'element' => $element]) => true];
+
+	$check('no folder in the catalog, plugin installed: tools kept', AddonTargets::missing($plain, $gap, $on('plugin', 'system', 'someplugin')) === []);
+	$check('no folder in the catalog, plugin in another folder: tools kept', AddonTargets::missing($plain, $gap, $on('plugin', 'content', 'someplugin')) === []);
+	$check('no folder in the catalog, plugin not installed: left out', array_keys(AddonTargets::missing($plain, $gap, $on('plugin', 'system', 'someplugin2'))) === ['csmcpforjnofolder']);
+	$check('no folder in the catalog, a component of that name: left out', array_keys(AddonTargets::missing($plain, $gap, $on('component', '', 'someplugin'))) === ['csmcpforjnofolder']);
+	$check('folder in the catalog: only that folder counts', AddonTargets::missing($plain, $full, $on('plugin', 'system', 'someplugin')) === [] && array_keys(AddonTargets::missing($plain, $full, $on('plugin', 'content', 'someplugin'))) === ['csmcpforjnofolder']);
+
+	// The bundled catalog itself.
+	$noFolder = array_filter($catalog['addons'], static fn (array $a): bool => strtolower((string) ($a['target_extension']['type'] ?? '')) === 'plugin' && trim((string) ($a['target_extension']['folder'] ?? '')) === '');
+	$check('bundled catalog: every plugin entry has a folder (missing: ' . implode(', ', array_column($noFolder, 'key')) . ')', $noFolder === []);
+
 	echo "tool-list-mode-test: $pass passed, $fail failed\n";
 	exit($fail === 0 ? 0 : 1);
 }

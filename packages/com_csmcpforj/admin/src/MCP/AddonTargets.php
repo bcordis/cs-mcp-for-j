@@ -95,6 +95,33 @@ final class AddonTargets
 	}
 
 	/**
+	 * Is this target among the installed, enabled extensions? A plugin entry
+	 * whose catalog record has no folder matches an installed plugin of that
+	 * name in any folder: a gap in the catalog must not cost a site the tools
+	 * of an extension it has.
+	 *
+	 * @param array<string, bool> $present
+	 */
+	private static function isPresent(array $target, array $present): bool
+	{
+		if (isset($present[self::key($target)])) {
+			return true;
+		}
+
+		if ($target['type'] !== 'plugin' || $target['folder'] !== '') {
+			return false;
+		}
+
+		foreach (array_keys($present) as $key) {
+			if (preg_match('/^plugin\|[^|]*\|(.+)$/', (string) $key, $m) && $m[1] === $target['element']) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Add-ons whose target is missing, with the tools they registered.
 	 * $present holds the key() of every installed, enabled target.
 	 *
@@ -110,7 +137,7 @@ final class AddonTargets
 		foreach ($tools as $name => $tool) {
 			$addon = self::addonElement(get_class($tool));
 
-			if ($addon === null || !isset($targets[$addon]) || isset($present[self::key($targets[$addon])])) {
+			if ($addon === null || !isset($targets[$addon]) || self::isPresent($targets[$addon], $present)) {
 				continue;
 			}
 

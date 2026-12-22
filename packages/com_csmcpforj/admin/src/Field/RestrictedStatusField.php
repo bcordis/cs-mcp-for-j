@@ -39,7 +39,11 @@ final class RestrictedStatusField extends FormField
 		}
 
 		try {
-			$opened = RestrictedTimer::pageTime(ComponentHelper::getParams('com_csmcpforj')->toArray(), $now);
+			$shownOn = array_values(array_filter(
+				RestrictedTimer::privileges(),
+				fn (string $privilege): bool => (int) $this->form->getValue('allow_' . $privilege, null, 0) === 1
+			));
+			$opened = RestrictedTimer::pageTime(ComponentHelper::getParams('com_csmcpforj')->toArray(), $now, $shownOn);
 		} catch (\Throwable $e) {
 			$opened = $now;
 		}

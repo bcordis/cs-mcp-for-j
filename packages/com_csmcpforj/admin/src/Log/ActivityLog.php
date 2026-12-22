@@ -313,7 +313,11 @@ final class ActivityLog
 		return $recent === $limit - 1 ? 'last' : 'skip';
 	}
 
-	/** Entries with this row's event, status, address and user in the last hour (counted up to ANON_PER_HOUR). */
+	/**
+	 * Entries with this row's event, status, address and user in the last hour
+	 * (counted up to ANON_PER_HOUR). For a refused change by a signed-in user
+	 * the address doesn't count: one account can come from many.
+	 */
 	private static function recentLikeIt(DatabaseInterface $db, object $row): int
 	{
 		$query = $db->getQuery(true)
@@ -322,9 +326,12 @@ final class ActivityLog
 			->where($db->quoteName('created') . ' >= ' . $db->quote(gmdate('Y-m-d H:i:s', time() - 3600)))
 			->where($db->quoteName('event') . ' = ' . $db->quote($row->event))
 			->where($db->quoteName('status') . ' = ' . $db->quote($row->status))
-			->where($db->quoteName('ip') . ' = ' . $db->quote($row->ip))
 			->where($db->quoteName('user_id') . ' = ' . (int) $row->user_id)
 			->setLimit(self::ANON_PER_HOUR);
+
+		if (self::isAnonymous($row) || !\in_array($row->event, self::KEPT_EVENTS, true)) {
+			$query->where($db->quoteName('ip') . ' = ' . $db->quote($row->ip));
+		}
 
 		return \count($db->setQuery($query)->loadColumn() ?: []);
 	}

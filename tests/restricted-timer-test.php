@@ -141,6 +141,14 @@ $check('save: opened just after the switch went off, same second: can be switche
 $r = T::onSave(['allow_install' => '1', T::LOADED_KEY => T::pageTime($stOff, $now + 1)], $stOff, $now + 30, 8);
 $check('save: opened a second after the switch went off: can be switched on', $r['turned_on'] === ['install']);
 
+// The form was filled before the switch went off, or again after a failed save: it shows it on.
+$r = T::onSave(['allow_install' => '1', T::LOADED_KEY => T::pageTime($stOff, $now, ['install'])], $stOff, $now + 30, 8);
+$check('save: the page showed it on although it had just gone off: stays off', $r['kept_off'] === ['install']);
+$r = T::onSave(['allow_install' => '1', T::LOADED_KEY => T::pageTime($stOff, $now + 500, ['install'])], $stOff, $now + 600, 8);
+$check('save: an old "on" filled in again after a failed save: stays off', $r['kept_off'] === ['install']);
+$check('page time: a switch shown on that is on changes nothing', T::pageTime($on, $now + 60, ['install']) === $now + 59);
+$check('page time: a switch shown on that never went off by itself changes nothing', T::pageTime(['allow_uninstall' => 0], $now, ['uninstall']) === $now - 1);
+
 // --- settings changes (log + email) ------------------------------------------
 $check('changes: none', T::settingsChanges([T::MINUTES_KEY => 60], []) === []);
 $check('changes: minutes', T::settingsChanges([T::MINUTES_KEY => 0], [T::MINUTES_KEY => 60]) === [T::MINUTES_KEY => [60, 0]]);

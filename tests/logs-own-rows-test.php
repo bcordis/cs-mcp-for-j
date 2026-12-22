@@ -93,7 +93,8 @@ namespace {
 	$check('list, dump and CSV use the base query', substr_count($model, '$this->baseQuery()') >= 2 && str_contains($model, 'setQuery($this->getListQuery(), 0, 5000)'));
 
 	$controller = (string) file_get_contents($admin . '/src/Controller/LogsController.php');
-	$check('delete limited to own rows', str_contains($controller, 'LogsModel::ownerScope(Factory::getApplication()->getIdentity())'));
+	$check('delete limited to own rows, the count of protection entries too', str_contains($controller, '$user  = Factory::getApplication()->getIdentity();') && str_contains($controller, '$scope = LogsModel::ownerScope($user);')
+		&& str_contains($controller, "\$query->where(\$db->quoteName('user_id') . ' = ' . (int) \$scope);") && str_contains($controller, "\$audit->where(\$db->quoteName('user_id') . ' = ' . (int) \$scope);"));
 	$check('clear all needs core.admin', str_contains($controller, "!\$this->allowed('core.delete') || !\$this->allowed('core.admin')"));
 
 	$view = (string) file_get_contents($admin . '/src/View/Logs/HtmlView.php');

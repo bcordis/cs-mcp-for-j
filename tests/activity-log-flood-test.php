@@ -339,8 +339,15 @@ namespace {
 	}
 
 	foreach (['auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'restricted.api_kept'] as $event) {
-		$check($count(static fn ($r) => $r->event === $event) === $limit, $event . ': ' . $limit . ' per hour, address and user');
+		$check($count(static fn ($r) => $r->event === $event) === $limit, $event . ': ' . $limit . ' per hour and user');
 	}
+
+	IpHelper::$ip = '198.51.100.77';
+	ActivityLog::warning('auth', 'auth.protection_kept', 'x', ['user_id' => 42]);
+	$check($count(static fn ($r) => $r->event === 'auth.protection_kept') === $limit, 'refused changes: another address gives the same account no new allowance');
+	ActivityLog::warning('auth', 'auth.protection_kept', 'x', ['user_id' => 44]);
+	$check($count(static fn ($r) => $r->event === 'auth.protection_kept' && $r->user_id === 44) === 1, 'refused changes: another account has its own');
+	IpHelper::$ip = '203.0.113.1';
 
 	$check($count(static fn ($r) => $r->event === 'auth.protection_changed') === $limit + 30 && $count(static fn ($r) => $r->event === 'restricted.switched_on') === $limit + 30, 'real changes are never throttled');
 

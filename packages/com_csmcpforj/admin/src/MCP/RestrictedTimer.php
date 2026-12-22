@@ -242,10 +242,28 @@ final class RestrictedTimer
 	 * save must leave it off). The second before tells the two apart, except
 	 * when something did go off by itself this very second.
 	 *
-	 * @param array<string,mixed> $params As stored when the page is made.
+	 * The page can also show a switch on that is off by now: Joomla fills the
+	 * form before this runs, or fills it again with what was posted after a
+	 * save that failed. Then the page counts as opened before that switch
+	 * went off, so a save leaves it off.
+	 *
+	 * @param array<string,mixed> $params  As stored when the page is made.
+	 * @param string[]            $shownOn The switches the page shows as on.
 	 */
-	public static function pageTime(array $params, int $now): int
+	public static function pageTime(array $params, int $now, array $shownOn = []): int
 	{
+		$offTimes = [];
+
+		foreach ($shownOn as $privilege) {
+			if (!self::isOn($params, $privilege) && self::offAt($params, $privilege) > 0) {
+				$offTimes[] = self::offAt($params, $privilege);
+			}
+		}
+
+		if ($offTimes !== []) {
+			return min(min($offTimes), $now) - 1;
+		}
+
 		foreach (self::privileges() as $privilege) {
 			if (!self::isOn($params, $privilege) && self::offAt($params, $privilege) === $now) {
 				return $now;
