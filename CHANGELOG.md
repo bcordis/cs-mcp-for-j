@@ -1,5 +1,20 @@
 # Changelog
 
+## 🔒 Version 2.18.2 (December 22, 2026)
+
+Security release. Updating is recommended.
+
+### 🔒 Security
+- **Security hardening of `fetch_rendered_url`.** When the site has a Live Site URL it fetches from that address. When it has none, it always fetches from this server itself, on the standard port of the http or https connection the AI app's request really came in on, so the web server answers with the same site the AI app is connected to. Pages must be inside the site's own folder, server status pages and server tool pages are never fetched, redirects are followed only within the site (at most 3, and between http and https only with a Live Site URL), a redirect away from the site is reported without a private address, and one page fetch runs at a time with a 20-second limit (default 15). Found in our own security review.
+  - ⚠️ Without a Live Site URL the page is fetched from this server directly, not through a CDN, load balancer or proxy. So the tool now asks for the Live Site URL on a site behind a proxy on the same server (such as nginx in front of Apache), behind a load balancer or a CDN such as Cloudflare, on a non-standard port, or reached by IP address, and when the fetch fails with a certificate or connection error (common with a Cloudflare Origin CA certificate or Flexible SSL). The Live Site URL is `$live_site` in the site's `configuration.php`, e.g. `public $live_site = 'https://www.example.com';` (Joomla 4 and later have no field for it in Global Configuration). Then the page is fetched through that address, as before. The tool also needs libcurl 7.49 or later and a writable temp folder (Joomla's temp folder, or else the site's `tmp` or `cache` folder).
+  - ⚠️ Without a Live Site URL, only pages Joomla itself answers come back with their content. A static file (such as robots.txt) or a page from a server-level cache (such as LiteSpeed Cache or Varnish) comes back with its status only. Set the Live Site URL to read those too.
+  - ⚠️ A page whose address starts with the name of a server status page or a server tool is not fetched, and the message names the word: `status` and `ping` (as a whole word at the start of the address), and `munin`, `phppgadmin`, `phpmyadmin`, `phpsysinfo`, `adminer`, `cacti`, `nagios`, `icinga`, `zabbix`, `ganglia`, `mrtg` and `smokeping` (at the start of it). Fetch such a page by its `index.php?option=…` address instead.
+- **MCP for J sign-in tokens (OAuth) are now accepted only at the MCP endpoint, as intended, and no longer on other Joomla API addresses.**
+
+### 🐛 Fixed
+- **`fetch_rendered_url` reads `extract_jsonld` and `include_html` given as text correctly**: `"false"` used to count as true. A value that isn't true or false is now refused with a clear message.
+- **An answer with text that isn't valid UTF-8 no longer comes back empty**; those characters are replaced.
+
 ## 🔒 Version 2.18.1 (December 19, 2026)
 
 ### 🔒 Security
