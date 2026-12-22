@@ -76,6 +76,7 @@ final class OAuthServer
 	private const CODE_TTL_SECONDS       = 600;
 	private const REGISTRATIONS_PER_HOUR = 20;
 	private const MAX_REDIRECT_URIS      = 10;
+	private const MAX_REDIRECT_URI_LENGTH = 2000;
 
 	/**
 	 * Client ID Metadata Documents (#53). The URL is stored hashed under this
@@ -414,6 +415,12 @@ final class OAuthServer
 		$clean = [];
 
 		foreach ($uris as $uri) {
+			if (is_string($uri) && strlen($uri) > self::MAX_REDIRECT_URI_LENGTH) {
+				self::refuse('oauth.register', 'invalid_redirect_uri', 'Each redirect URI may be at most ' . self::MAX_REDIRECT_URI_LENGTH . ' characters.');
+
+				return;
+			}
+
 			if (!is_string($uri) || !self::isAcceptableRedirectUri($uri)) {
 				self::refuse('oauth.register', 'invalid_redirect_uri', 'Redirect URIs must be https, a loopback http address, or an app-specific scheme. Got: ' . (is_string($uri) ? mb_substr($uri, 0, 200) : gettype($uri)));
 
@@ -874,7 +881,7 @@ final class OAuthServer
 		}
 
 		foreach ($uris as $uri) {
-			if (!is_string($uri) || !self::isAcceptableRedirectUri($uri)) {
+			if (!is_string($uri) || strlen($uri) > self::MAX_REDIRECT_URI_LENGTH || !self::isAcceptableRedirectUri($uri)) {
 				$why = 'the document lists a redirect URI this site does not accept';
 
 				return null;

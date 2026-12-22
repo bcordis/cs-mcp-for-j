@@ -212,6 +212,11 @@ check(str_contains($s, 'name="support_attach_log" value="1">'), 'support: attach
 $s = src($admin . 'Controller/SupportController.php');
 check(str_contains($s, 'ConnectionDiagnostics::scrub($logs->getTextDump('), 'support: attached rows masked');
 
+// OAuth app registration: each redirect URI is size-capped (registration and CIMD).
+$s = src($admin . 'OAuth/OAuthServer.php');
+check(str_contains($s, 'private const MAX_REDIRECT_URI_LENGTH = 2000;'), 'MAX_REDIRECT_URI_LENGTH = 2000');
+check(substr_count($s, 'strlen($uri) > self::MAX_REDIRECT_URI_LENGTH') === 2, 'redirect URI length checked for registration and CIMD');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
