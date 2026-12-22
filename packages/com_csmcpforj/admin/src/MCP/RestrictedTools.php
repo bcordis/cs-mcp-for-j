@@ -11,8 +11,12 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\MCP;
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
+use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Factory;
 use Joomla\CMS\User\User;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * The restricted tier (#10, since 2.17.0): tools that can do lasting damage
@@ -36,6 +40,12 @@ use Joomla\CMS\User\User;
  *
  * A tool opts in with a public requiresPrivilege(): ?string, checked with
  * method_exists() so add-ons built for older versions keep working.
+ *
+ * Since 2.19.0 (#79) a switch also switches itself off after the time set in
+ * Options → Restricted tools (RestrictedTimer): switchedOn() is false once the
+ * time is up, and enforce() saves it as off. enforce() runs on every request
+ * (system plugin, onAfterInitialise) and again before every check, so a tool
+ * is refused the moment the time is up even if nothing else ran.
  */
 final class RestrictedTools
 {
@@ -66,7 +76,286 @@ final class RestrictedTools
 
 	public static function switchedOn(string $privilege): bool
 	{
-		return (bool) (int) ComponentHelper::getParams('com_csmcpforj')->get('allow_' . $privilege, 0);
+		try {
+			self::enforce();
+		} catch (\Throwable $e) {
+			// Saving the switch-off failed (database busy, say). The time is
+			// still checked below, so the tool is refused all the same.
+		}
+
+		$params = ComponentHelper::getParams('com_csmcpforj')->toArray();
+
+		if (!RestrictedTimer::isOn($params, $privilege)) {
+			return false;
+		}
+
+		// A switch that should switch itself off but has no start time yet
+		// is refused: enforce() would have started its clock, so it could not
+		// (database busy, read-only user...). Otherwise it would stay on for
+		// as long as that lasts.
+		if (\in_array($privilege, RestrictedTimer::unstamped($params), true)) {
+			return false;
+		}
+
+		// Also checked here, not only in enforce(): if saving the switch-off
+		// failed, or this request still holds an older copy, the time decides.
+		return !\in_array($privilege, RestrictedTimer::due($params, time()), true);
+	}
+
+	/**
+	 * Save as off every switch whose time is up, and start the clock for any
+	 * switch that is on without a start time. Cheap when there is nothing to
+	 * do (only the cached params are read); the database is written only
+	 * when something changes, with the row locked as set_mcp_for_j_options
+	 * does, so a save at the same moment is never overwritten.
+	 *
+	 * @return string[] The switches that were switched off now.
+	 */
+	public static function enforce(?int $now = null): array
+	{
+		$now    = $now ?? time();
+		$cached = ComponentHelper::getParams('com_csmcpforj');
+		$params = $cached->toArray();
+
+		if (RestrictedTimer::due($params, $now) === [] && RestrictedTimer::unstamped($params) === []) {
+			return [];
+		}
+
+		$db = Factory::getContainer()->get(DatabaseInterface::class);
+		$db->transactionStart();
+
+		try {
+			$raw = $db->setQuery(
+				'SELECT ' . $db->quoteName('extension_id') . ', ' . $db->quoteName('params') . ' FROM ' . $db->quoteName('#__extensions')
+				. ' WHERE ' . $db->quoteName('type') . ' = ' . $db->quote('component')
+				. ' AND ' . $db->quoteName('element') . ' = ' . $db->quote('com_csmcpforj') . ' FOR UPDATE'
+			)->loadAssoc();
+
+			if (!$raw) {
+				$db->transactionRollback();
+
+				return [];
+			}
+
+			$stored = json_decode((string) $raw['params'], true);
+			$stored = \is_array($stored) ? $stored : [];
+			$due    = RestrictedTimer::due($stored, $now);
+			$fresh  = RestrictedTimer::unstamped($stored);
+
+			if ($due === [] && $fresh === []) {
+				$db->transactionCommit();
+				self::refreshCache($cached, $stored);
+
+				return [];
+			}
+
+			$before  = $stored;
+			$stored  = RestrictedTimer::switchOff($stored, $due, $now);
+			$stored  = RestrictedTimer::stamp($stored, $fresh, $now);
+			$encoded = json_encode((object) $stored, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+			$db->setQuery(
+				$db->getQuery(true)
+					->update($db->quoteName('#__extensions'))
+					->set($db->quoteName('params') . ' = ' . $db->quote($encoded))
+					->where($db->quoteName('extension_id') . ' = ' . (int) $raw['extension_id'])
+			)->execute();
+			$db->transactionCommit();
+		} catch (\Throwable $e) {
+			$db->transactionRollback();
+
+			throw $e;
+		}
+
+		self::refreshCache($cached, $stored);
+		self::clearSystemCache();
+
+		foreach ($due as $privilege) {
+			$onAt  = RestrictedTimer::onAt($before, $privilege);
+			$onBy  = RestrictedTimer::onBy($before, $privilege);
+			$label = self::PRIVILEGES[$privilege] ?? $privilege;
+
+			ActivityLog::warning('mcp', 'restricted.auto_off', 'Restricted tools: "' . $label . '" switched itself off after '
+				. RestrictedTimer::minutes($before) . ' minutes (on since ' . gmdate('Y-m-d H:i', $onAt) . ' UTC'
+				. ($onBy > 0 ? ', switched on by ' . self::username($onBy) : '') . ').', [
+				'user_id' => 0,
+				'subject' => 'allow_' . $privilege,
+				'details' => ['privilege' => $privilege, 'on_at' => $onAt, 'on_by' => $onBy, 'off_at' => $now,
+					'minutes' => RestrictedTimer::minutes($before)],
+			]);
+		}
+
+		foreach ($fresh as $privilege) {
+			$label   = self::PRIVILEGES[$privilege] ?? $privilege;
+			$expires = RestrictedTimer::expiresAt($stored, $privilege);
+
+			ActivityLog::warning('mcp', 'restricted.clock_started', 'Restricted tools: "' . $label . '" was on with no start time '
+				. '(switched on before MCP for J 2.19.0, or outside the Options screen); its clock starts now and it switches itself off at '
+				. gmdate('Y-m-d H:i', (int) $expires) . ' UTC.', [
+				'user_id' => 0,
+				'subject' => 'allow_' . $privilege,
+				'details' => ['privilege' => $privilege, 'on_at' => $now, 'expires_at' => $expires],
+			]);
+		}
+
+		return $due;
+	}
+
+	/**
+	 * An Options save of com_csmcpforj's extension row (onExtensionBeforeSave):
+	 * keep or start each switch's clock and drop any posted timer key.
+	 *
+	 * $fromApi: the save came through Joomla's web services API; the switches
+	 * and timer settings then keep their stored values (RestrictedTimer::lockFromApi()).
+	 *
+	 * @return array{turned_on: string[], kept_off: string[], params: array<string,mixed>, stored: array<string,mixed>,
+	 *               changes: array<string, array{0: mixed, 1: mixed}>, api_attempted: string[], handled: bool}
+	 */
+	public static function protectTable(object $table, int $userId, bool $fromApi = false, ?int $now = null, bool $superUser = true): array
+	{
+		$none = ['turned_on' => [], 'kept_off' => [], 'params' => [], 'stored' => [], 'changes' => [], 'api_attempted' => [], 'handled' => false];
+
+		if (!self::isOwnRow($table)) {
+			return $none;
+		}
+
+		$posted = self::tableParams($table);
+		$stored = self::storedParams();
+
+		if ($stored === null) {
+			throw new \RuntimeException('MCP for J\'s stored settings could not be read.');
+		}
+
+		$attempted = [];
+
+		if ($fromApi) {
+			$locked    = RestrictedTimer::lockFromApi($posted, $stored);
+			$posted    = $locked['params'];
+			$attempted = $locked['attempted'];
+		} elseif (!$superUser) {
+			$locked    = RestrictedTimer::lockTimerSettings($posted, $stored);
+			$posted    = $locked['params'];
+			$attempted = $locked['attempted'];
+		}
+
+		$result        = RestrictedTimer::onSave($posted, $stored, $now ?? time(), $userId);
+		$table->params = json_encode((object) $result['params'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+		return $result + [
+			'stored'        => $stored,
+			'changes'       => RestrictedTimer::settingsChanges($result['params'], $stored),
+			'api_attempted' => $attempted,
+			'handled'       => true,
+		];
+	}
+
+	/**
+	 * The save handling failed: fail closed (RestrictedTimer::failClosed()),
+	 * so the save can't switch a tool on or restart a clock.
+	 */
+	public static function failClosedTable(object $table): void
+	{
+		if (!self::isOwnRow($table)) {
+			return;
+		}
+
+		try {
+			$stored = self::storedParams();
+		} catch (\Throwable $e) {
+			$stored = null;
+		}
+
+		$encoded = json_encode((object) RestrictedTimer::failClosed(self::tableParams($table), $stored), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+
+		if (\is_string($encoded) && $encoded !== '') {
+			$table->params = $encoded;
+		}
+	}
+
+	private static function isOwnRow(object $table): bool
+	{
+		return (string) ($table->type ?? '') === 'component' && (string) ($table->element ?? '') === 'com_csmcpforj';
+	}
+
+	/** @return array<string,mixed> */
+	private static function tableParams(object $table): array
+	{
+		$params = $table->params ?? '';
+
+		return \is_array($params) ? $params : (json_decode((string) $params, true) ?: []);
+	}
+
+	/** @return array<string,mixed>|null Null when the row can't be read. */
+	private static function storedParams(): ?array
+	{
+		$db  = Factory::getContainer()->get(DatabaseInterface::class);
+		$raw = $db->setQuery(
+			$db->getQuery(true)
+				->select($db->quoteName('params'))
+				->from($db->quoteName('#__extensions'))
+				->where($db->quoteName('type') . ' = ' . $db->quote('component'))
+				->where($db->quoteName('element') . ' = ' . $db->quote('com_csmcpforj'))
+		)->loadResult();
+
+		if ($raw === null) {
+			return null;
+		}
+
+		$params = json_decode((string) $raw, true);
+
+		return \is_array($params) ? $params : [];
+	}
+
+	/** The username for the Logs ("#42" when the account is gone). */
+	public static function username(int $userId): string
+	{
+		if ($userId <= 0) {
+			return '';
+		}
+
+		try {
+			$user = Factory::getContainer()->get(\Joomla\CMS\User\UserFactoryInterface::class)->loadUserById($userId);
+
+			if ((int) $user->id === $userId && (string) $user->username !== '') {
+				return (string) $user->username;
+			}
+		} catch (\Throwable $e) {
+		}
+
+		return '#' . $userId;
+	}
+
+	/** Keep this request's copy of the params in step with what was saved. */
+	private static function refreshCache(\Joomla\Registry\Registry $cached, array $stored): void
+	{
+		foreach (RestrictedTimer::privileges() as $privilege) {
+			foreach (['allow_' . $privilege, RestrictedTimer::ON_AT_PREFIX . $privilege, RestrictedTimer::ON_BY_PREFIX . $privilege,
+				RestrictedTimer::OFF_AT_PREFIX . $privilege] as $key) {
+				if (\array_key_exists($key, $stored)) {
+					$cached->set($key, $stored[$key]);
+				} else {
+					$cached->remove($key);
+				}
+			}
+		}
+	}
+
+	private static function clearSystemCache(): void
+	{
+		if (!\defined('JPATH_SITE')) {
+			return;
+		}
+
+		foreach ([JPATH_SITE . '/cache', JPATH_ADMINISTRATOR . '/cache'] as $cacheBase) {
+			try {
+				Factory::getContainer()->get(CacheControllerFactoryInterface::class)
+					->createCacheController('callback', ['defaultgroup' => '_system', 'cachebase' => $cacheBase, 'caching' => true])
+					->clean();
+			} catch (\Throwable $e) {
+				// The switch is off in the database; a stale cache is caught
+				// by the time check in switchedOn().
+			}
+		}
 	}
 
 	public static function allows(ToolInterface $tool, User $actor): bool
@@ -83,7 +372,10 @@ final class RestrictedTools
 		$label     = self::PRIVILEGES[$privilege] ?? $privilege;
 
 		if (!self::switchedOn($privilege)) {
-			return 'Refused: ' . $tool->getName() . ' is a restricted tool and "' . $label . '" is switched off on this site. '
+			$offAt = RestrictedTimer::offAt(ComponentHelper::getParams('com_csmcpforj')->toArray(), $privilege);
+			$when  = $offAt > 0 ? ' It switched itself off at ' . gmdate('Y-m-d H:i', $offAt) . ' UTC, when its time was up.' : '';
+
+			return 'Refused: ' . $tool->getName() . ' is a restricted tool and "' . $label . '" is switched off on this site.' . $when . ' '
 				. 'A Super User must switch it on in Components → MCP for J → Options → Restricted tools (and switch it off '
 				. 'again afterwards). This cannot be enabled by the AI: tell the user.';
 		}

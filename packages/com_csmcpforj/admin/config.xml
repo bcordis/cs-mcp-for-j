@@ -144,12 +144,21 @@
 		name="restricted"
 		label="COM_CSMCPFORJ_CONFIG_RESTRICTED_FIELDSET_LABEL"
 		description="COM_CSMCPFORJ_CONFIG_RESTRICTED_FIELDSET_DESC"
+		addfieldprefix="Cybersalt\Component\Csmcpforj\Administrator\Field"
 	>
 		<field
 			name="restricted_note"
 			type="note"
 			description="COM_CSMCPFORJ_CONFIG_RESTRICTED_NOTE"
 			class="alert alert-warning"
+		/>
+		<!-- #79 (2.19.0): which switches are on and when each switches itself
+		     off, plus a hidden "page opened at" time that is never stored (see
+		     MCP\RestrictedTimer::onSave()). -->
+		<field
+			name="restricted_form_loaded"
+			type="RestrictedStatus"
+			filter="integer"
 		/>
 		<field
 			name="allow_install"
@@ -202,6 +211,47 @@
 			label="COM_CSMCPFORJ_CONFIG_ALLOW_MASS_MAIL_LABEL"
 			description="COM_CSMCPFORJ_CONFIG_ALLOW_MASS_MAIL_DESC"
 			default="0"
+		>
+			<option value="0">JNO</option>
+			<option value="1">JYES</option>
+		</field>
+		<!-- #79 (2.19.0, Tim 16 Dec 2026: "default could be an hour"): each switch
+		     switches itself off this many minutes after it went on. 0 = never.
+		     Read by MCP\RestrictedTimer; not in OwnOptions, so an AI app can't
+		     change it (tests/restricted-timer-test.php). -->
+		<field
+			name="restricted_auto_off_minutes"
+			type="number"
+			label="COM_CSMCPFORJ_CONFIG_RESTRICTED_AUTO_OFF_LABEL"
+			description="COM_CSMCPFORJ_CONFIG_RESTRICTED_AUTO_OFF_DESC"
+			default="60"
+			min="0"
+			max="43200"
+			step="1"
+			filter="integer"
+			validate="number"
+			required="true"
+		/>
+		<field
+			name="restricted_auto_off_keep"
+			type="checkboxes"
+			label="COM_CSMCPFORJ_CONFIG_RESTRICTED_KEEP_LABEL"
+			description="COM_CSMCPFORJ_CONFIG_RESTRICTED_KEEP_DESC"
+			showon="restricted_auto_off_minutes!:0"
+		>
+			<option value="install">COM_CSMCPFORJ_CONFIG_ALLOW_INSTALL_LABEL</option>
+			<option value="uninstall">COM_CSMCPFORJ_CONFIG_ALLOW_UNINSTALL_LABEL</option>
+			<option value="update_sites">COM_CSMCPFORJ_CONFIG_ALLOW_UPDATE_SITES_LABEL</option>
+			<option value="global_config">COM_CSMCPFORJ_CONFIG_ALLOW_GLOBAL_CONFIG_LABEL</option>
+			<option value="mass_mail">COM_CSMCPFORJ_CONFIG_ALLOW_MASS_MAIL_LABEL</option>
+		</field>
+		<field
+			name="restricted_notify_super_users"
+			type="radio"
+			layout="joomla.form.field.radio.switcher"
+			label="COM_CSMCPFORJ_CONFIG_RESTRICTED_NOTIFY_LABEL"
+			description="COM_CSMCPFORJ_CONFIG_RESTRICTED_NOTIFY_DESC"
+			default="1"
 		>
 			<option value="0">JNO</option>
 			<option value="1">JYES</option>

@@ -20,6 +20,7 @@ use Cybersalt\Component\Csmcpforj\Administrator\MCP\Event\RegisterToolsEvent;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\MediaUploadLink;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolRegistry;
+use Cybersalt\Plugin\System\Csmcpforj\Helper\RestrictedSwitchWatch;
 use Cybersalt\Plugin\System\Csmcpforj\Helper\TokenOnPasswordChange;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\Database\DatabaseAwareTrait;
@@ -360,6 +361,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			'onUserAfterSave'                  => 'onUserAfterSave',
 			'onUserAfterDelete'                => 'onUserAfterDelete',
 			'onExtensionBeforeSave'            => 'onExtensionBeforeSave',
+			'onExtensionAfterSave'             => 'onExtensionAfterSave',
 			RegisterToolsEvent::EVENT_NAME     => 'onRegisterTools',
 			'onInstallerBeforePackageDownload' => 'onInstallerBeforePackageDownload',
 			// Lowest priority: Joomla's own "Extension - Joomla" plugin creates an
@@ -568,6 +570,10 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 		if ($app === null) {
 			return;
 		}
+
+		// #79: restricted-tools switches whose time is up are saved as off.
+		// Only the cached params are read unless something is due.
+		RestrictedSwitchWatch::onRequest();
 
 		$uri = (string) $app->input->server->get('REQUEST_URI', '', 'string');
 
@@ -867,6 +873,20 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
+		// #79: keep or start the restricted-tools switches' clocks. The keys
+		// are independent of ProParamsGuard's, so this runs first and a
+		// failure there can't skip it.
+		try {
+			RestrictedSwitchWatch::beforeSave($table, $this->getApplication());
+		} catch (\Throwable $e) {
+			// Fail closed: timer keys as stored, and no switch goes on in
+			// this save. The rest of the save goes ahead.
+			try {
+				RestrictedSwitchWatch::failClosed($table);
+			} catch (\Throwable $e2) {
+			}
+		}
+
 		try {
 			$changed = ProParamsGuard::protectTable($table);
 		} catch (\Throwable $e) {
@@ -880,6 +900,21 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			ActivityLog::warning('auth', 'auth.pro_values_kept', 'An Options save tried to change the account-link values (' . implode(', ', $changed) . '); the stored values were kept. Use the Dashboard to link or disconnect the account.', [
 				'user_id' => $user ? (int) $user->id : 0,
 			]);
+		}
+	}
+
+	public function onExtensionAfterSave($event): void
+	{
+		$table = method_exists($event, 'getItem') ? $event->getItem() : $event->getArgument('1');
+
+		if (!\is_object($table)) {
+			return;
+		}
+
+		try {
+			RestrictedSwitchWatch::afterSave($table, $this->getApplication());
+		} catch (\Throwable $e) {
+			// A log line or email that failed must never turn a save into an error.
 		}
 	}
 
