@@ -166,7 +166,7 @@ final class SupportController extends BaseController
 			// so they can copy the content elsewhere while their site's mail is
 			// broken. Also log so ops has breadcrumb.
 			$app->enqueueMessage(
-				Text::sprintf('COM_CSMCPFORJ_SUPPORT_ERROR_MAILER_FAILED', $e->getMessage(), SupportDetails::email()),
+				Text::sprintf('COM_CSMCPFORJ_SUPPORT_ERROR_MAILER_FAILED', htmlspecialchars((string) $e->getMessage(), ENT_QUOTES, 'UTF-8'), htmlspecialchars((string) SupportDetails::email(), ENT_QUOTES, 'UTF-8')),
 				'error'
 			);
 			$this->setRedirect($redirect);

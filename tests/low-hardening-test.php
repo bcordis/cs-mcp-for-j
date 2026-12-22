@@ -142,6 +142,18 @@ foreach (['', 'a', 'ab', 'abc'] as $lead) {
 }
 check(!$refuses(['a' => 'ordinary text', 'b' => ['k' => base64_encode('nothing secret here at all')]]), 'secret guard: ordinary arguments pass');
 
+// Admin messages: remote and exception text is escaped before the message queue.
+$s = src($admin . 'Controller/DashboardController.php');
+check(str_contains($s, "htmlspecialchars((string) (\$registerResult['error'] ?? ''), ENT_QUOTES, 'UTF-8')"), 'dashboard: register error escaped');
+check(str_contains($s, "htmlspecialchars((string) \$e->getMessage(), ENT_QUOTES, 'UTF-8')"), 'dashboard: update-check exception escaped');
+check(str_contains($s, "\$srvMessage = CatalogHtml::advisory("), 'dashboard: server message filtered');
+check(str_contains($s, "htmlspecialchars((string) \$email, ENT_QUOTES, 'UTF-8')"), 'dashboard: email escaped');
+$s = src($admin . 'Controller/SupportController.php');
+check(str_contains($s, "htmlspecialchars((string) \$e->getMessage(), ENT_QUOTES, 'UTF-8')"), 'support: mailer exception escaped');
+$s = src($admin . 'Controller/CatalogController.php');
+check(substr_count($s, "htmlspecialchars((string) \$row['element'], ENT_QUOTES, 'UTF-8')") === 3, 'catalog: element escaped in toggle + uninstall messages');
+check(!preg_match('/setMessage\([^;]*getMessage\(\)\)/', implode('', array_map('src', [$admin . 'Controller/DashboardController.php', $admin . 'Controller/SupportController.php', $admin . 'Controller/CatalogController.php']))), 'no raw exception text in setMessage');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
