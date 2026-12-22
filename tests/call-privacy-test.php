@@ -195,6 +195,8 @@ namespace {
 	$check(str_starts_with(CallPrivacy::reason('x refused by Next Leave (409): it changed since you read it'), 'changed in the meantime, status 409 ['), 'reason: with an HTTP status');
 	$check(str_contains(CallPrivacy::reason('leave_type_id is required.', ['properties' => ['leave_type_id' => [], 'note' => []]]), 'argument missing, about leave_type_id'), 'reason: names the tool\'s own argument');
 	$check(str_starts_with(CallPrivacy::reason('Hello Anna'), 'no known reason ['), 'reason: says when it doesn\'t know');
+	$check(str_starts_with(CallPrivacy::reason('com_content rejected Anna: COM_CONTENT_ERROR_UNIQUE_ALIAS'), 'COM_CONTENT_ERROR_UNIQUE_ALIAS ['), 'reason: a message code stays');
+	$check(!str_contains(CallPrivacy::reason('ANNA_SMITH_IS_ILL and COM_ANNA'), 'ANNA'), 'reason: other capitals don\'t');
 	$check(str_contains(CallPrivacy::reason("bad \xC3( bytes not found"), 'not found'), 'reason: broken UTF-8 does no harm');
 
 	$start = microtime(true);

@@ -202,7 +202,7 @@ final class CallPrivacy
 
 	/**
 	 * What an error text is about, without the text: known kinds of problem,
-	 * an HTTP status, and which of the tool's arguments it mentions.
+	 * an HTTP status, a message code, and which of the tool's arguments it mentions.
 	 */
 	public static function reason(string $text, array $schema = []): string
 	{
@@ -218,6 +218,11 @@ final class CallPrivacy
 
 		if (preg_match('/\((?:HTTP )?([45]\d\d)\b/', $text, $m) === 1) {
 			$found[] = 'status ' . $m[1];
+		}
+
+		// A message Joomla or an extension has no translation for shows its code.
+		if (preg_match('/\b(?:COM|PLG|MOD|LIB|JLIB|TPL)_[A-Z0-9]{2,}(?:_[A-Z0-9]+){1,10}\b/', $text, $m) === 1) {
+			$found[] = mb_substr($m[0], 0, 100);
 		}
 
 		$mentioned = [];
