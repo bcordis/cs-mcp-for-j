@@ -74,6 +74,13 @@ trait GlobalConfigurationTrait
 			return $reason;
 		}
 
+		// Joomla 4+ has no form field for it, so it is refused as unknown anyway;
+		// fetch_rendered_url trusts it as the site's own address, so it stays
+		// out of reach even if a field for it ever appears.
+		if ($key === 'live_site') {
+			return 'the Live Site URL is the address fetch_rendered_url trusts as this site; set it in configuration.php';
+		}
+
 		// PHPMailer runs this path as a shell command (2.17.0 security review).
 		if ($key === 'sendmail') {
 			return 'the Sendmail path is run as a command on the server; change it in the Joomla admin';

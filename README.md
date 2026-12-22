@@ -492,7 +492,7 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 |---|---|---|
 | `check_for_updates` | read | List extensions with pending updates from the locally cached update sites. |
 | `clear_cache` | write | Clear Joomla cache like System → Clear Cache: every group in every cache folder, page cache included, or one group. |
-| `fetch_rendered_url` | read | Fetch a rendered page from this same Joomla site (same-origin only — no SSRF). |
+| `fetch_rendered_url` | read | Fetch a rendered page from this same Joomla site (same-origin only — no SSRF). Without a Live Site URL (`$live_site` in `configuration.php`), a static file or a page from a server-level cache comes back with its status only (`content_withheld`). |
 | `get_joomla_version` | read | Returns the running Joomla version, codename, release/dev statuses, and the PHP version this Joomla instance is running on. |
 | `get_site_info` | read | Returns site name, base URL, locale, timezone, mailer-from settings, debug/SEF flags, default editor, and basic counts (articles, users,... |
 | `list_scheduled_tasks` | read | List Joomla scheduled tasks (System → Manage → Scheduled Tasks). |
@@ -543,7 +543,7 @@ Refresh tokens rotate with reuse detection. Since 2.19.0 the same refresh token 
 - The endpoint tells every AI app to treat tool results as untrusted site data and to ask before changing anything.
 - Deletes go to the trash by default, and permanently deleting an article or module requires it to be trashed first. Deleting custom fields and applying a Joomla update need an explicit `confirm`.
 - Template file tools are confined to `media/templates/<client>/<template>/`, or, for Super Users only, an older-style template's own `templates/<template>/` folder. They can't write PHP, and only Super Users can change script files.
-- `fetch_rendered_url` only fetches pages from the site itself.
+- `fetch_rendered_url` only fetches pages from the site itself. Without a Live Site URL it returns the content only of pages Joomla itself answers.
 - A tool argument containing the request's own token is refused, a common prompt-injection pattern.
 - One broken add-on drops only its own tools; the rest of the endpoint keeps working.
 - An AI app can change only a short allowlist of MCP for J's own settings (`set_mcp_for_j_options`). Restricted tools, Tool access, read-only mode, permissions, logging, OAuth sign-in, the linked account and the support address are not on it; a setting added later stays off it until someone adds it on purpose.

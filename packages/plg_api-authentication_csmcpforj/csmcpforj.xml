@@ -7,7 +7,7 @@
 	<license>GNU General Public License version 2 or later; see LICENSE.txt</license>
 	<authorEmail>support@cybersalt.com</authorEmail>
 	<authorUrl>https://cybersalt.com</authorUrl>
-	<version>1.0.4</version>
+	<version>1.0.6</version>
 	<description>PLG_API-AUTHENTICATION_CSMCPFORJ_XML_DESCRIPTION</description>
 
 	<namespace path="src">Cybersalt\Plugin\ApiAuthentication\Csmcpforj</namespace>

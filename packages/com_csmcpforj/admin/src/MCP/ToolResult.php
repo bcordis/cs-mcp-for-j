@@ -32,7 +32,7 @@ final class ToolResult
 	public static function json(mixed $data, bool $isError = false): self
 	{
 		return self::text(
-			json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+			json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
 			$isError
 		);
 	}

@@ -12,13 +12,15 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\Helper;
 \defined('_JEXEC') or die;
 
 /**
- * "Is this request for MCP for J's MCP endpoint?"
+ * "Is this request addressed to MCP for J's MCP endpoint?"
  *
  * The plugins handle MCP requests specially (Accept header, Bearer token,
  * OAuth access tokens, the 401 challenge), so the test must name exactly one
- * address: the request PATH, compared in full with this site's endpoint path.
- * The query string never counts, and neither does a path that only starts
- * with, ends with or contains the endpoint path.
+ * address: the request PATH, compared in full with the endpoint path under
+ * this site's API base path (Uri::base(true) in the API application, the same
+ * prefix Joomla's API router strips). The query string and fragment never
+ * count, and neither does a path that only starts with, ends with or contains
+ * the endpoint path.
  *
  * The path is decoded once and duplicate slashes are collapsed, as Joomla's
  * API router reads it, so every address Joomla routes to the endpoint is
@@ -31,39 +33,46 @@ final class McpEndpointPath
 	/** Joomla's API route for the endpoint (plg_webservices_csmcpforj). */
 	public const ROUTE = '/v1/mcp';
 
+	/** The endpoint below the API base path, as the Dashboard shows it. */
+	public const PATH = '/index.php' . self::ROUTE;
+
 	/**
-	 * The endpoint paths for a site whose base path (Uri::root(true)) is $basePath:
+	 * The endpoint paths under an API base path such as "/api" or "/sub/api":
 	 * the index.php form the Dashboard shows, and the form URL rewriting serves.
+	 *
+	 * The base path may come decoded (from SCRIPT_NAME) or as written (a Live
+	 * Site URL): either form names the same folder, so both are listed.
 	 *
 	 * @return  string[]
 	 */
-	public static function paths(string $basePath): array
+	public static function paths(string $apiBasePath): array
 	{
-		$base = rtrim((string) preg_replace('#/{2,}#', '/', $basePath), '/');
+		$paths = [];
 
-		return [
-			$base . '/api/index.php' . self::ROUTE,
-			$base . '/api' . self::ROUTE,
-		];
+		foreach ([$apiBasePath, rawurldecode($apiBasePath)] as $base) {
+			$base    = rtrim((string) preg_replace('#/{2,}#', '/', $base), '/');
+			$paths[] = $base . self::PATH;
+			$paths[] = $base . self::ROUTE;
+		}
+
+		return array_values(array_unique($paths));
 	}
 
 	/**
-	 * The site's base path from the API application's base path
-	 * (Uri::base(true), e.g. "/sub/api"): only the last "/api" is the API
-	 * folder. (Uri::root(true) in the API application removes every "/api",
-	 * which breaks a site in a folder such as "/apidemo".)
+	 * @param   string  $requestUri   REQUEST_URI (origin form), or a full URL.
+	 * @param   string  $apiBasePath  The API application's base path, e.g. "/api" or "/sub/api".
 	 */
-	public static function siteBaseFromApiBase(string $apiBase): string
+	public static function matches(string $requestUri, string $apiBasePath): bool
 	{
-		return (string) preg_replace('#/api$#i', '', rtrim($apiBase, '/'));
-	}
+		// The API application always runs in a folder; without one there is
+		// nothing to compare with.
+		if (trim($apiBasePath, '/') === '') {
+			return false;
+		}
 
-	/** Does $requestUri (REQUEST_URI, or a full URL) address the MCP endpoint of the site at $basePath? */
-	public static function matches(string $requestUri, string $basePath): bool
-	{
 		$path = self::normalise($requestUri);
 
-		return $path !== null && \in_array($path, self::paths($basePath), true);
+		return $path !== null && \in_array($path, self::paths($apiBasePath), true);
 	}
 
 	/**
@@ -78,9 +87,9 @@ final class McpEndpointPath
 		}
 
 		if ($requestUri[0] === '/') {
-			// A request target: everything before "?" or "#" is the path.
-			// (parse_url would read a leading "//" as a host name.)
-			$path = (string) preg_replace('/[?#].*$/s', '', $requestUri);
+			// Everything before the first "?" or "#" is the path. (parse_url
+			// would read a leading "//" as a host name.)
+			$path = substr($requestUri, 0, strcspn($requestUri, '?#'));
 		} else {
 			$path = parse_url($requestUri, PHP_URL_PATH);
 

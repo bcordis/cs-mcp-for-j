@@ -209,7 +209,7 @@ final class DashboardController extends BaseController
 		$app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
 		$app->setHeader('Cache-Control', 'no-store', true);
 		$app->sendHeaders();
-		echo json_encode(['checks' => $checks], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+		echo json_encode(['checks' => $checks], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 		$app->close();
 	}
 

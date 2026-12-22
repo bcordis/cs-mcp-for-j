@@ -25,6 +25,7 @@ use Cybersalt\Component\Csmcpforj\Administrator\Helper\MediaUploadLink;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\McpEndpointPath;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolRegistry;
+use Cybersalt\Plugin\System\Csmcpforj\Helper\FetchProof;
 use Cybersalt\Plugin\System\Csmcpforj\Helper\RestrictedSwitchWatch;
 use Cybersalt\Plugin\System\Csmcpforj\Helper\TokenOnPasswordChange;
 use Joomla\CMS\Access\Exception\NotAllowed;
@@ -579,6 +580,8 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
+		$this->answerFetchChallenge($app);
+
 		// #79: restricted-tools switches whose time is up are saved as off.
 		// Only the cached params are read unless something is due.
 		RestrictedSwitchWatch::onRequest();
@@ -619,11 +622,9 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
-		// Only MCP for J's own endpoint: the request path must be exactly the
-		// endpoint path (McpEndpointPath). The query string never counts, so no
-		// other API address gets the handling below.
-		if (!$app->isClient('api') || $uri === '' || !class_exists(McpEndpointPath::class)
-			|| !McpEndpointPath::matches((string) $app->input->server->get('REQUEST_URI', '', 'raw'), McpEndpointPath::siteBaseFromApiBase(\Joomla\CMS\Uri\Uri::base(true)))) {
+		// MCP for J's endpoint only: API application, and the request path is
+		// exactly the endpoint path. The query string never counts.
+		if (!$app->isClient('api') || !self::isMcpEndpoint((string) $app->input->server->get('REQUEST_URI', '', 'raw'), \Joomla\CMS\Uri\Uri::base(true))) {
 			return;
 		}
 
@@ -663,7 +664,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			http_response_code(200);
 			header('Content-Type: application/json; charset=utf-8');
 			header('Cache-Control: no-store');
-			echo json_encode(AuthHeaderCheck::answer($_SERVER, $_GET), JSON_UNESCAPED_SLASHES);
+			echo json_encode(AuthHeaderCheck::answer($_SERVER, $_GET), JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 			$app->close();
 
 			return;
@@ -784,7 +785,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			http_response_code(200);
 			header('Content-Type: application/json; charset=utf-8');
 			header('Cache-Control: no-store');
-			echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+			echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 			$app->close();
 			return;
 		}
@@ -1243,7 +1244,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 					. 'before any app can use the API. A Super User can allow it for this account\'s group in the Joomla admin: '
 					. 'Components > MCP for J > Options > Permissions (that allows it for MCP for J only).',
 			],
-		], JSON_UNESCAPED_SLASHES);
+		], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
 		$app->close();
 	}
@@ -1266,7 +1267,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			'jsonrpc' => '2.0',
 			'id'      => null,
 			'error'   => ['code' => -32601, 'message' => 'This server does not offer a server-to-client stream. Use POST.'],
-		], JSON_UNESCAPED_SLASHES);
+		], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
 		$app->close();
 	}
@@ -1292,7 +1293,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 					? 'Authentication required. Sign in with OAuth, or send a Joomla API token as a Bearer token.'
 					: $description,
 			],
-		], JSON_UNESCAPED_SLASHES);
+		], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
 		$app->close();
 	}
@@ -1318,5 +1319,54 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 	public static function getBuiltinTools(): array
 	{
 		return self::BUILTIN_TOOLS;
+	}
+
+	/**
+	 * Tell fetch_rendered_url that this Joomla answered its request (see
+	 * FetchProof). Any application: the tool may fetch any public page.
+	 *
+	 * PHP's own header(), not the application's setHeader(): Joomla's page
+	 * cache stores the application's headers with the page, and this one is
+	 * for this request only. It is sent before routing, so it is also on a
+	 * page from Joomla's page cache, on the offline page and on a redirect.
+	 * Not on a response another plugin sends earlier in the same event (a
+	 * firewall block): that comes back without its content. This handler keeps
+	 * its normal place in the order, so such a plugin still goes first.
+	 */
+	private function answerFetchChallenge($app): void
+	{
+		if (!isset($_SERVER[FetchProof::SERVER_KEY]) || headers_sent()) {
+			return;
+		}
+
+		$answer = FetchProof::answer($_SERVER[FetchProof::SERVER_KEY], (string) $app->get('secret', ''), FetchProof::siteId($app));
+
+		if ($answer !== null) {
+			header(FetchProof::RESPONSE_HEADER . ': ' . $answer);
+			// nginx: don't keep this response in its cache.
+			header('X-Accel-Expires: 0');
+		}
+	}
+
+	/**
+	 * Is the request path exactly MCP for J's endpoint? The component's
+	 * McpEndpointPath decides; if this plugin was updated on its own and the
+	 * component doesn't have it yet, the same exact-path test runs here, so the
+	 * endpoint keeps working (only this plugin's request handling depends on
+	 * it; the api-authentication plugin refuses OAuth tokens without it).
+	 */
+	private static function isMcpEndpoint(string $requestUri, string $apiBasePath): bool
+	{
+		if (class_exists(McpEndpointPath::class)) {
+			return McpEndpointPath::matches($requestUri, $apiBasePath);
+		}
+
+		if ($requestUri === '' || $requestUri[0] !== '/') {
+			return false;
+		}
+
+		$path = rawurldecode(substr($requestUri, 0, strcspn($requestUri, '?#')));
+
+		return $path === rtrim($apiBasePath, '/') . '/index.php/v1/mcp';
 	}
 }

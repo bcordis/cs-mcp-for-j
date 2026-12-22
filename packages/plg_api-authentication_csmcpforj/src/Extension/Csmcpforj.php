@@ -60,12 +60,17 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 		$input  = $app->getInput();
 		$server = $input->server;
 
-		// Set by Joomla's API router from the matched route (plg_webservices_csmcpforj).
+		// MCP route only. Sign-in runs after routing, and Joomla's API router
+		// overwrites option/controller/task with the route it matched on the
+		// path, so these can't be set from the query string or body. This is
+		// the check that matters; keep it.
 		if ($input->getCmd('option') !== 'com_csmcpforj' || $input->getCmd('controller') !== 'mcp' || $input->getCmd('task') !== 'handle') {
 			return;
 		}
 
-		if (!McpEndpointPath::matches((string) $server->get('REQUEST_URI', '', 'raw'), McpEndpointPath::siteBaseFromApiBase(Uri::base(true)))) {
+		// And the request path must be exactly the endpoint path. The query
+		// string never counts.
+		if (!McpEndpointPath::matches((string) $server->get('REQUEST_URI', '', 'raw'), Uri::base(true))) {
 			return;
 		}
 

@@ -496,7 +496,9 @@ final class McpController extends BaseController
 		$app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
 		$app->setHeader('Cache-Control', 'no-store', true);
 		$app->sendHeaders();
-		echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+		// Text that is not valid UTF-8 (a header or page in another encoding)
+		// becomes U+FFFD instead of an empty answer.
+		echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 		$app->close();
 	}
 }

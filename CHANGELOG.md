@@ -13,7 +13,6 @@
   - The switches and these settings are changed on the Options screen only; saves through Joomla's web services API keep them as stored.
 - **Hardened: MCP for J's protection settings for saves through Joomla's web services API.** A save through Joomla's API keeps every MCP for J setting as stored, except the short list an AI app may change anyway with `set_mcp_for_j_options` (and only to the values that tool accepts); MCP for J's three plugins keep their on/off state, access level and settings; and MCP for J's permissions are changed in the Joomla administrator only. Each attempt is written to the Logs. Nothing changes on the Options screen in the Joomla administrator, and API saves work on a site whose Options haven't been saved since the update. Found in our own security review. As before, give AI apps the API token of an account that isn't a Super User.
 - **Security hardening** (from our own security review):
-  - OAuth access tokens are accepted only at the MCP endpoint itself.
   - Tool saves apply Joomla's own field filters to every field, as the administrator forms do.
   - Tools that use Joomla's per-action permissions also need **Access Administration Interface** on the component, as in the Joomla admin.
   - `apply_joomla_update` and `install_language_pack` work only while **Install extensions** is switched on, and Joomla core updates come from Joomla's official update source only.
@@ -29,6 +28,21 @@
 ### 🚀 Added
 - **Components → MCP for J → Diagnostics** (Super Users, and groups allowed to Configure ACL & Options on MCP for J): why a connection to an AI app stops working, on one page. It lists what it found in plain words, with the fix for each: the Authorization header not reaching PHP, a refresh token reused, tokens issued for another address of the site (with or without www, http or https), a clock that's off, sign-ins whose token request never arrived, a firewall extension, the activity log switched off. It shows every connected app with its user, when it signed in, when it was last used, until when its tokens are valid and how often they were renewed, the counts for the last 7 days and the newest sign-in and token problems. **Report for support** is a text to copy into a support request, with no tokens, passwords or e-mail addresses and with user names shortened. Nothing on the page changes anything. The Dashboard links to it under Check connection.
 - **Check connection tests the Authorization header.** Both ways of connecting send their credential in the Authorization header (an OAuth access token, or a Joomla API token as a Bearer token), and some hosts drop that header before PHP sees it; then every call looks like one with no credentials. The Dashboard's Check connection, and Run the checks on the Diagnostics page, now send a made-up test value to the MCP address and say whether it arrives unchanged. If it doesn't, Diagnostics gives the `.htaccess` line (or `CGIPassAuth On`) that fixes it on Apache.
+
+## 🔒 Version 2.18.2 (December 22, 2026)
+
+Security release. Updating is recommended.
+
+### 🔒 Security
+- **Security hardening of `fetch_rendered_url`.** When the site has a Live Site URL it fetches from that address. When it has none, it always fetches from this server itself, on the standard port of the http or https connection the AI app's request really came in on, so the web server answers with the same site the AI app is connected to. Pages must be inside the site's own folder, server status pages and server tool pages are never fetched, redirects are followed only within the site (at most 3, and between http and https only with a Live Site URL), a redirect away from the site is reported without a private address, and one page fetch runs at a time with a 20-second limit (default 15). Found in our own security review.
+  - ⚠️ Without a Live Site URL the page is fetched from this server directly, not through a CDN, load balancer or proxy. So the tool now asks for the Live Site URL on a site behind a proxy on the same server (such as nginx in front of Apache), behind a load balancer or a CDN such as Cloudflare, on a non-standard port, or reached by IP address, and when the fetch fails with a certificate or connection error (common with a Cloudflare Origin CA certificate or Flexible SSL). The Live Site URL is `$live_site` in the site's `configuration.php`, e.g. `public $live_site = 'https://www.example.com';` (Joomla 4 and later have no field for it in Global Configuration). Then the page is fetched through that address, as before. The tool also needs libcurl 7.49 or later and a writable temp folder (Joomla's temp folder, or else the site's `tmp` or `cache` folder).
+  - ⚠️ Without a Live Site URL, only pages Joomla itself answers come back with their content. A static file (such as robots.txt) or a page from a server-level cache (such as LiteSpeed Cache or Varnish) comes back with its status only. Set the Live Site URL to read those too.
+  - ⚠️ A page whose address starts with the name of a server status page or a server tool is not fetched, and the message names the word: `status` and `ping` (as a whole word at the start of the address), and `munin`, `phppgadmin`, `phpmyadmin`, `phpsysinfo`, `adminer`, `cacti`, `nagios`, `icinga`, `zabbix`, `ganglia`, `mrtg` and `smokeping` (at the start of it). Fetch such a page by its `index.php?option=…` address instead.
+- **MCP for J sign-in tokens (OAuth) are now accepted only at the MCP endpoint, as intended, and no longer on other Joomla API addresses.**
+
+### 🐛 Fixed
+- **`fetch_rendered_url` reads `extract_jsonld` and `include_html` given as text correctly**: `"false"` used to count as true. A value that isn't true or false is now refused with a clear message.
+- **An answer with text that isn't valid UTF-8 no longer comes back empty**; those characters are replaced.
 
 ## 🔒 Version 2.18.1 (December 19, 2026)
 

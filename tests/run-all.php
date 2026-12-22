@@ -31,6 +31,9 @@ $tests = [
 	'protected-options-test.php',
 	'logs-own-rows-test.php',
 	'activity-log-flood-test.php',
+	'fetch-proof-test.php',
+	'api-auth-route-test.php',
+	'fetch-live-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

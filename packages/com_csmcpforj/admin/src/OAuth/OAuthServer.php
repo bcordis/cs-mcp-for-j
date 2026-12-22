@@ -2469,7 +2469,7 @@ final class OAuthServer
 			header('Access-Control-Allow-Origin: *');
 		}
 
-		echo json_encode($payload === [] ? new \stdClass() : $payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+		echo json_encode($payload === [] ? new \stdClass() : $payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 	}
 
 	private static function renderPage(string $title, string $bodyHtml, int $status = 200, bool $escapeTitle = true): void
