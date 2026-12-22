@@ -16,12 +16,15 @@ use Cybersalt\Component\Csmcpforj\Administrator\Helper\ProActivationHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\ProParamsGuard;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\PasswordChange;
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\ApiSaveGuard;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\Event\RegisterToolsEvent;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\RestrictedTimer;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\MediaUploadLink;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolRegistry;
 use Cybersalt\Plugin\System\Csmcpforj\Helper\RestrictedSwitchWatch;
 use Cybersalt\Plugin\System\Csmcpforj\Helper\TokenOnPasswordChange;
+use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\Database\DatabaseAwareTrait;
 use Joomla\Event\Priority;
@@ -357,6 +360,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			'onAfterInitialise'                => 'onAfterInitialise',
 			'onAfterInitialiseDocument'        => 'onAfterInitialiseDocument',
 			'onAfterRoute'                     => 'onAfterRoute',
+			'onAfterApiRoute'                  => 'onAfterApiRoute',
 			'onUserBeforeSave'                 => 'onUserBeforeSave',
 			'onUserAfterSave'                  => 'onUserAfterSave',
 			'onUserAfterDelete'                => 'onUserAfterDelete',
@@ -851,6 +855,50 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 	}
 
 	/** The token notice's buttons (TokenOnPasswordChange), on the site or in the admin, after routing so the user is known. */
+	/**
+	 * Joomla's com_config API stores posted "rules" (permissions) in
+	 * #__assets before any save event runs, so onExtensionBeforeSave can't
+	 * keep MCP for J's permissions as they are. Refuse that request here, in
+	 * the API application only. See ApiSaveGuard.
+	 */
+	public function onAfterApiRoute($event = null): void
+	{
+		$app = $this->getApplication();
+
+		if ($app === null || !$app->isClient('api') || !class_exists(ApiSaveGuard::class)) {
+			return;
+		}
+
+		$input = $app->input;
+
+		if (strtolower((string) $input->getString('option', '')) !== 'com_config') {
+			return;
+		}
+
+		$method = strtoupper((string) $input->server->get('REQUEST_METHOD', 'GET', 'string'));
+		$body   = \in_array($method, ['GET', 'HEAD', 'OPTIONS'], true) ? null : json_decode((string) $input->json->getRaw(), true);
+
+		// Route variables of a POST request are put in the post input only.
+		$component = (string) $input->getString('component_name', '');
+		$component = $component !== '' ? $component : (string) $input->post->getString('component_name', '');
+
+		if (!ApiSaveGuard::isPermissionsPatch('com_config', $component, $method, $body)) {
+			return;
+		}
+
+		try {
+			// Runs before Joomla signs the token in, so there is no user yet.
+			ActivityLog::warning('mcp', 'protections.api_refused', 'A request through Joomla\'s web services API (from '
+				. (string) $input->server->get('REMOTE_ADDR', '', 'string')
+				. ') tried to change MCP for J\'s permissions; it was refused. Permissions are changed in the Joomla administrator only.', [
+				'user_id' => 0,
+			]);
+		} catch (\Throwable $e) {
+		}
+
+		throw new NotAllowed('MCP for J\'s permissions can\'t be changed through the web services API. Change them in Components > MCP for J > Options > Permissions.', 403);
+	}
+
 	public function onAfterRoute(): void
 	{
 		$app = $this->getApplication();
@@ -884,6 +932,36 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			try {
 				RestrictedSwitchWatch::failClosed($table);
 			} catch (\Throwable $e2) {
+			}
+		}
+
+		// API saves (Joomla's com_config / plugins API, with an API token)
+		// can't change MCP for J's protections: everything stays as stored
+		// except the short list an AI app may change anyway. Not caught: when
+		// the stored values can't be read the save stops (fails closed).
+		$app = $this->getApplication();
+
+		if ($app !== null && $app->isClient('api') && class_exists(ApiSaveGuard::class) && ApiSaveGuard::isGuarded($table)) {
+			$attempted = ApiSaveGuard::protectTable(
+				$table,
+				static fn (string $key): bool => ProParamsGuard::isManagedKey($key) || RestrictedTimer::isManagedKey($key)
+			);
+
+			if ($attempted !== []) {
+				try {
+					$user = $app->getIdentity();
+
+					ActivityLog::warning('mcp', 'protections.api_kept', 'A save through Joomla\'s web services API (by '
+						. ($user && $user->username !== '' ? $user->username : 'an unknown account') . ') tried to change MCP for J\'s '
+						. ((string) ($table->type ?? '') === 'plugin' ? 'plugin "' . (string) ($table->folder ?? '') . '/' . (string) ($table->element ?? '') . '" (' : 'settings (')
+						. implode(', ', array_map(static fn (string $k): string => mb_substr($k, 0, 64), \array_slice($attempted, 0, 30)))
+						. '); the stored values were kept. These are changed in the Joomla administrator only.', [
+						'user_id' => $user ? (int) $user->id : 0,
+						'details' => ['keys' => \array_slice($attempted, 0, 30)],
+					]);
+				} catch (\Throwable $e) {
+					// The values are already kept; a failed log line must not stop the save.
+				}
 			}
 		}
 

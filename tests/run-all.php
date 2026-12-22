@@ -20,6 +20,7 @@ $tests = [
 	'own-options-test.php',
 	'fetch-guard.php',
 	'restricted-timer-test.php',
+	'api-save-guard-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);
