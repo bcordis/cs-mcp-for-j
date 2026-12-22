@@ -58,8 +58,16 @@ final class GetPrivateMessageTool extends AbstractTool
 				->bind(':id', $id, ParameterType::INTEGER)->bind(':uid', $uid, ParameterType::INTEGER)
 		)->loadAssoc();
 
-		return $row === null
-			? ToolResult::error('No message ' . $id . ' in your inbox. Only messages sent to you can be read, as in the admin.')
-			: ToolResult::json($row);
+		if ($row === null) {
+			return ToolResult::error('No message ' . $id . ' in your inbox. Only messages sent to you can be read, as in the admin.');
+		}
+
+		// Joomla's message screen shows the sender's name, not their email address.
+		// Only a Super User (who can see every account anyway) gets the address.
+		if (!$actor->authorise('core.admin')) {
+			unset($row['from_email']);
+		}
+
+		return ToolResult::json($row);
 	}
 }
