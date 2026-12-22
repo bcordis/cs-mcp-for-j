@@ -53,7 +53,7 @@ $status = [
 	<?php foreach ($this->findings as $finding) : ?>
 		<div class="alert <?php echo $alerts[$finding['level']] ?? 'alert-info'; ?>" role="status">
 			<?php // Language strings may hold markup (links, <code>); the arguments are escaped. ?>
-			<?php echo ConnectionDiagnostics::findingText($finding['key'], array_map($e, $finding['args']), $finding['count'] ?? null); ?>
+			<?php echo ConnectionDiagnostics::sentences($finding, static fn (string $key, array $args, ?int $count): string => ConnectionDiagnostics::findingText($key, array_map($e, $args), $count)); ?>
 		</div>
 	<?php endforeach; ?>
 

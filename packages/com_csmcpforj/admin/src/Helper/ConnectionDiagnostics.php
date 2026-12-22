@@ -369,10 +369,11 @@ final class ConnectionDiagnostics
 	/**
 	 * Plain-language findings, most serious first.
 	 *
-	 * @return array<int, array{level: string, key: string, args: array<int, string|int>, count?: int}>
+	 * @return array<int, array{level: string, key: string, args: array<int, string|int>, count?: int, then?: array{key: string, args: array<int, string|int>, count?: int}}>
 	 *         level: danger, warning, info or ok; key: a language key suffix
 	 *         (COM_CSMCPFORJ_DIAG_FINDING_<key>); args: its sprintf arguments;
-	 *         count: which argument picks the plural form (see findingText()).
+	 *         count: which argument picks the plural form (see findingText());
+	 *         then: a second sentence with a number of its own (see sentences()).
 	 */
 	public static function findings(array $facts): array
 	{
@@ -380,8 +381,8 @@ final class ConnectionDiagnostics
 		$c      = $facts['counts'] ?? [];
 		$n      = static fn (string $k): int => (int) ($c[$k] ?? 0);
 		$out    = [];
-		$add    = static function (string $level, string $key, array $args = [], ?int $count = null) use (&$out): void {
-			$out[] = ['level' => $level, 'key' => $key, 'args' => $args] + ($count === null ? [] : ['count' => $count]);
+		$add    = static function (string $level, string $key, array $args = [], ?int $count = null, array $then = []) use (&$out): void {
+			$out[] = ['level' => $level, 'key' => $key, 'args' => $args] + ($count === null ? [] : ['count' => $count]) + ($then === [] ? [] : ['then' => $then]);
 		};
 		$header = $facts['header_check']['verdict'] ?? null;
 
@@ -401,11 +402,11 @@ final class ConnectionDiagnostics
 		}
 
 		if ($n('refresh_reuse') > 0) {
-			$add('warning', 'REFRESH_REUSE', [$n('refresh_reuse'), RefreshRetry::GRACE_SECONDS], 1);
+			$add('warning', 'REFRESH_REUSE', [$n('refresh_reuse'), RefreshRetry::GRACE_SECONDS], 0);
 		}
 
 		if ($n('token_address') > 0) {
-			$add('warning', 'ADDRESS_REFUSED', [$n('token_address'), (string) ($s['mcp_url'] ?? '')]);
+			$add('warning', 'ADDRESS_REFUSED', [$n('token_address'), (string) ($s['mcp_url'] ?? '')], 0);
 		}
 
 		$others = array_values(array_filter(
@@ -428,11 +429,11 @@ final class ConnectionDiagnostics
 		}
 
 		if ($n('server_errors') > 0) {
-			$add('warning', 'SERVER_ERRORS', [$n('server_errors')]);
+			$add('warning', 'SERVER_ERRORS', [$n('server_errors')], 0);
 		}
 
 		if ((int) ($facts['unclaimed'] ?? 0) > 0) {
-			$add('warning', 'UNCLAIMED', [(int) $facts['unclaimed']]);
+			$add('warning', 'UNCLAIMED', [(int) $facts['unclaimed']], 0);
 		}
 
 		// Many calls without credentials while apps hold valid tokens: the
@@ -444,19 +445,19 @@ final class ConnectionDiagnostics
 		}
 
 		if ($n('refresh_retry') > 0) {
-			$add('info', 'REFRESH_RETRY', [$n('refresh_retry')]);
+			$add('info', 'REFRESH_RETRY', [$n('refresh_retry')], 0);
 		}
 
 		if ($n('refresh_expired') > 0) {
-			$add('info', 'REFRESH_EXPIRED', [$n('refresh_expired'), (int) ($s['refresh_days'] ?? 30)], 1);
+			$add('info', 'REFRESH_EXPIRED', [$n('refresh_expired')], 0, ['key' => 'REFRESH_LIFETIME', 'args' => [(int) ($s['refresh_days'] ?? 30)], 'count' => 0]);
 		}
 
 		if ($n('refresh_user') + $n('password_revoked') > 0) {
-			$add('info', 'USER_CHANGED', [$n('refresh_user') + $n('password_revoked')]);
+			$add('info', 'USER_CHANGED', [$n('refresh_user') + $n('password_revoked')], 0);
 		}
 
 		if ($n('invalid_client') > 0) {
-			$add('info', 'INVALID_CLIENT', [$n('invalid_client')]);
+			$add('info', 'INVALID_CLIENT', [$n('invalid_client')], 0);
 		}
 
 		if ((string) ($facts['firewalls'] ?? '') !== '') {
@@ -523,6 +524,21 @@ final class ConnectionDiagnostics
 		return Text::sprintf($key, ...$args);
 	}
 
+	/**
+	 * The whole text of a finding: its sentence, and the second one when it has
+	 * a number of its own. $text renders one sentence (see findingText()).
+	 */
+	public static function sentences(array $finding, callable $text): string
+	{
+		$out = $text($finding['key'], $finding['args'], $finding['count'] ?? null);
+
+		if (isset($finding['then'])) {
+			$out .= ' ' . $text($finding['then']['key'], $finding['then']['args'], $finding['then']['count'] ?? null);
+		}
+
+		return $out;
+	}
+
 	/** "jo***" for "jonathan": enough to tell accounts apart in a report sent to someone else. */
 	public static function maskName(string $name): string
 	{
@@ -550,7 +566,7 @@ final class ConnectionDiagnostics
 		$lines[] = 'MCP for J connection diagnostics, ' . ($facts['generated_utc'] ?? '') . ' UTC';
 		$lines[] = 'Site: ' . ($s['site_url'] ?? '') . '   MCP endpoint: ' . ($s['mcp_url'] ?? '');
 		$lines[] = 'Versions: MCP for J ' . ($v['mcp_for_j'] ?? '?') . ', Joomla ' . ($v['joomla'] ?? '?') . ', PHP ' . ($v['php'] ?? '?') . ' (' . ($v['php_sapi'] ?? '?') . '), ' . ($v['server'] ?? '') . ', ' . ($v['database'] ?? '');
-		$lines[] = 'Settings: OAuth ' . (!empty($s['oauth_enabled']) ? 'on' : 'off') . ', access token ' . ($s['access_ttl'] ?? '?') . ' s, refresh token ' . ($s['refresh_days'] ?? '?') . ' days, log level ' . ($s['log_level'] ?? '?')
+		$lines[] = 'Settings: OAuth ' . (!empty($s['oauth_enabled']) ? 'on' : 'off') . ', access token ' . ($s['access_ttl'] ?? '?') . ' s, refresh token ' . ($s['refresh_days'] ?? '?') . ((int) ($s['refresh_days'] ?? 0) === 1 ? ' day' : ' days') . ', log level ' . ($s['log_level'] ?? '?')
 			. ', Live Site set ' . $yn(!empty($s['live_site'])) . ', URL rewriting ' . $yn(!empty($s['sef_rewrite']));
 		$lines[] = '.htaccess: ' . (!empty($facts['htaccess']['exists']) ? 'present, passes Authorization ' . $yn(!empty($facts['htaccess']['auth_rule'])) : 'none');
 		$lines[] = 'Clock (PHP minus database): ' . (($facts['clock_skew_s'] ?? null) === null ? 'unknown' : $facts['clock_skew_s'] . ' s');
@@ -570,7 +586,7 @@ final class ConnectionDiagnostics
 		$lines[] = 'Findings:';
 
 		foreach ($findings as $f) {
-			$lines[] = '  [' . $f['level'] . '] ' . trim(strip_tags($text($f['key'], $f['args'], $f['count'] ?? null)));
+			$lines[] = '  [' . $f['level'] . '] ' . trim(strip_tags(self::sentences($f, $text)));
 		}
 
 		$lines[] = '';

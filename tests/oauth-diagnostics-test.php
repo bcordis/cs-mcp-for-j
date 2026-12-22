@@ -289,8 +289,50 @@ $f['counts']['refresh_reuse']   = 3;
 $f['counts']['refresh_expired'] = 1;
 $f['clock_skew_s']              = -400;
 $byKey = array_column(D::findings($f), null, 'key');
-$check('findings: plural count is the seconds/days argument; clock skew unsigned', ($byKey['REFRESH_REUSE']['count'] ?? null) === 1 && ($byKey['REFRESH_EXPIRED']['count'] ?? null) === 1
+$check('findings: the count is the number of times; days have their own sentence; clock skew unsigned', ($byKey['REFRESH_REUSE']['count'] ?? null) === 0 && ($byKey['REFRESH_EXPIRED']['count'] ?? null) === 0
+	&& ($byKey['REFRESH_EXPIRED']['then'] ?? null) === ['key' => 'REFRESH_LIFETIME', 'args' => [30], 'count' => 0]
 	&& ($byKey['CLOCK']['count'] ?? null) === 0 && $byKey['CLOCK']['args'] === [400] && !isset($byKey['HEADER_NOT_RUN']['count']));
+
+// Every finding with a number, in every language: one form for 1, one for more,
+// and no "(s)" left. 1 and 5 also cover the languages with more forms.
+$counted = ['REFRESH_REUSE' => [60], 'ADDRESS_REFUSED' => ['https://example.org/api/index.php/v1/mcp'], 'SERVER_ERRORS' => [], 'UNCLAIMED' => [],
+	'REFRESH_RETRY' => [], 'REFRESH_EXPIRED' => [], 'USER_CHANGED' => [], 'INVALID_CLIENT' => []];
+$check('the retry window is 60 s (the wording of REFRESH_REUSE is written for 60)', \Cybersalt\Component\Csmcpforj\Administrator\OAuth\RefreshRetry::GRACE_SECONDS === 60);
+$finding = static function (string $tag, string $key, int $n, array $more = []) use ($suffixRules, $langDir): string {
+	static $ini = [];
+	$ini[$tag] ??= parse_ini_file($langDir . '/' . $tag . '/com_csmcpforj.ini', false, INI_SCANNER_RAW);
+	$rule = $suffixRules[$tag] ?? static fn (int $n): array => $n === 1 ? ['ONE', '1'] : ['OTHER', 'MORE'];
+
+	return sprintf($ini[$tag][D::pluralKey('COM_CSMCPFORJ_DIAG_FINDING_' . $key, $n, $rule($n), static fn (string $x): bool => isset($ini[$tag][$x]))], $n, ...$more);
+};
+
+foreach (glob($langDir . '/*', GLOB_ONLYDIR) as $dir) {
+	$tag = basename($dir);
+	$bad = [];
+
+	foreach ($counted as $key => $more) {
+		foreach ([1, 2, 5, 21] as $n) {
+			$text = strip_tags($finding($tag, $key, $n, $more));
+
+			if (preg_match('~\p{L}\((?:s|es|en|er|ar|r|n|ões)\)|\p{L}/\p{L}{1,}(?=[\s,.])~u', (string) preg_replace('~https?://\S+~', '', $text)) || !str_contains($text, (string) $n)) {
+				$bad[] = $key . ' ' . $n . ': ' . $text;
+			}
+		}
+	}
+
+	$check('counted findings read right in ' . $tag, $bad === [], implode(' | ', $bad));
+}
+
+$check('en-GB: 1 time / 3 times, 1 sign-in was / 2 sign-ins were', str_starts_with($finding('en-GB', 'REFRESH_REUSE', 1, [60]), '<strong>1 time, an app') && str_starts_with($finding('en-GB', 'REFRESH_REUSE', 3, [60]), '<strong>3 times, an app')
+	&& str_starts_with($finding('en-GB', 'UNCLAIMED', 1), '1 sign-in was allowed') && str_starts_with($finding('en-GB', 'UNCLAIMED', 2), '2 sign-ins were allowed'));
+$check('sv-SE: 1 gång / 2 gånger', str_starts_with($finding('sv-SE', 'USER_CHANGED', 1), '1 gång avslutades') && str_starts_with($finding('sv-SE', 'USER_CHANGED', 2), '2 gånger avslutades'));
+$check('pl-PL and ru-RU: days in their own sentence', str_contains($finding('pl-PL', 'REFRESH_LIFETIME', 1), '1 dzień') && str_contains($finding('ru-RU', 'REFRESH_LIFETIME', 3), '3 дня') && str_contains($finding('ru-RU', 'REFRESH_LIFETIME', 30), '30 дней'));
+
+// The report for support uses the same sentences.
+$f['settings']['refresh_days'] = 1;
+$text = D::report($f, D::findings($f), static fn (string $key, array $args, ?int $count = null): string => $finding('en-GB', $key, (int) ($args[$count ?? 0] ?? 0), array_slice($args, 1)));
+$check('report: "1 renewal came … Refresh tokens last 1 day", "3 times", "refresh token 1 day,"', str_contains($text, '1 renewal came after the refresh token had expired, so the app had to sign in again. Refresh tokens last 1 day (')
+	&& str_contains($text, '3 times, an app sent') && str_contains($text, 'refresh token 1 day, log level') && !str_contains($text, '(s)'), $text);
 
 echo "oauth-diagnostics: $pass passed, $fail failed\n";
 
