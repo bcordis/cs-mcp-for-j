@@ -20,6 +20,8 @@ $tests = [
 	'own-options-test.php',
 	'fetch-guard.php',
 	'mcp-endpoint-path-test.php',
+	'api-auth-route-test.php',
+	'fetch-live-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

@@ -176,6 +176,12 @@ namespace {
 		['loopback server, Host = 127.0.0.1. (trailing dot)', '', 'http://127.0.0.1./', '80', '127.0.0.1', null],
 		['loopback server, Host = mylocal.example', '', 'http://mylocal.example/', '80', '127.0.0.1', null],
 		['loopback server 127.0.0.2', '', 'http://site.example/', '80', '127.0.0.2', null],
+		['SERVER_ADDR 0.0.0.0', '', 'http://site.example/', '80', '0.0.0.0', null],
+		['SERVER_ADDR 0.1.2.3', '', 'http://site.example/', '80', '0.1.2.3', null],
+		['SERVER_ADDR ::', '', 'http://site.example/', '80', '::', null],
+		['SERVER_ADDR ::127.0.0.1', '', 'http://site.example/', '80', '::127.0.0.1', null],
+		['SERVER_ADDR ::ffff:0.0.0.0', '', 'http://site.example/', '80', '::ffff:0.0.0.0', null],
+		['SERVER_ADDR 10.0.0.5 (private, fine)', '', 'http://site.example/', '80', '10.0.0.5', '10.0.0.5'],
 		['loopback server ::ffff:127.0.0.1', '', 'http://site.example/', '80', '::ffff:127.0.0.1', null],
 		['SERVER_ADDR missing', '', 'https://site.example/', '443', '', null],
 		['SERVER_ADDR not an address', '', 'https://site.example/', '443', 'localhost', null],
@@ -252,11 +258,35 @@ namespace {
 		['https://site.example/server-info/', $root, false, false],
 		['https://site.example/nginx_status', $root, false, false],
 		['https://site.example/fpm-status', $root, false, false],
-		['https://site.example/server-statusx', $root, false, false],
+		['https://site.example/server-statusx', $root, false, true],
+		['https://site.example/server-information', $root, false, true],
+		['https://site.example/server-status.json', $root, false, false],
+		['https://site.example/server-status/x', $root, false, false],
+		['https://site.example/server-status;x', $root, false, false],
 		['https://site.example/nginx_statusx', $root, false, false],
 		['https://site.example/stub_status2/x', $root, false, false],
-		['https://site.example/statusx', $root, false, false],
-		['https://site.example/pingx', $root, false, false],
+		['https://site.example/php-fpm-statusx', $root, false, false],
+		['https://site.example/statusx', $root, false, true],
+		['https://site.example/statusboard', $root, false, true],
+		['https://site.example/status-of-orders', $root, false, false],
+		['https://site.example/status.php', $root, false, false],
+		['https://site.example/pingx', $root, false, true],
+		['https://site.example/pinging', $root, false, true],
+		['https://site.example/ping-pong', $root, false, false],
+		['https://site.example/ping/', $root, false, false],
+		['https://site.example/sub/ping', $sub, false, true],
+		['https://site.example/munin', $root, false, false],
+		['https://site.example/munin/', $root, false, false],
+		['https://site.example/Munin/index.html', $root, false, false],
+		['https://site.example/%6Dunin/', $root, false, false],
+		['https://site.example/muninx', $root, false, true],
+		['https://site.example/phppgadmin/', $root, false, false],
+		['https://site.example/phpmyadmin/index.php', $root, false, false],
+		['https://site.example/cacti/', $root, false, false],
+		['https://site.example/nagios3/', $root, false, false],
+		['https://site.example/icingaweb2/', $root, false, false],
+		['https://site.example/zabbix/', $root, false, false],
+		['https://site.example/sub/munin/', $sub, false, true],
 		['https://site.example/statistics', $root, false, true],
 		['https://site.example/my-status', $root, false, true],
 		['https://site.example/status', $root, false, false],
@@ -399,6 +429,55 @@ namespace {
 	$app->cfg['tmp_path'] = $tmp . '/no-such-folder';
 	[$isErr, $text] = $run(['path' => 'index.php']);
 	$check('run: no lock file refused (fail closed)', $isErr && str_contains($text, 'Could not create a lock file'), $text);
+
+	// Temp folder gone (a path left from a move): the site's tmp, then cache folder.
+	define('JPATH_ROOT', $tmp . '/root');
+	@mkdir($tmp . '/root');
+	@mkdir($tmp . '/root/cache');
+	[$isErr, $text] = $run(['path' => 'server-status']);
+	$check('run: lock falls back to the site\'s cache folder', $isErr && str_contains($text, 'not a page of this site'), $text);
+	$check('run: fallback lock file made', is_file($tmp . '/root/cache/csmcpforj-fetch-rendered-url.lock'));
+	$holder = fopen($tmp . '/root/cache/csmcpforj-fetch-rendered-url.lock', 'c');
+	flock($holder, LOCK_EX);
+	[$isErr, $text] = $run(['path' => 'index.php']);
+	$check('run: fallback lock held elsewhere refused', $isErr && str_contains($text, 'still running'), $text);
+	flock($holder, LOCK_UN);
+	fclose($holder);
+	@unlink($tmp . '/root/cache/csmcpforj-fetch-rendered-url.lock');
+	@rmdir($tmp . '/root/cache');
+	@rmdir($tmp . '/root');
+	$app->cfg['tmp_path'] = $tmp;
+
+	// A Host that isn't valid UTF-8: the refusal text must still be valid UTF-8.
+	\Joomla\CMS\Uri\Uri::$root = "https://si\xffte.example/api/";
+	$setServer("https://si\xffte.example/", '443', '203.0.113.5', true, 'https');
+	[$isErr, $text] = $run(['path' => 'server-status']);
+	$check('run: non-UTF-8 Host gives a valid UTF-8 refusal', $isErr && mb_check_encoding($text, 'UTF-8') && json_encode($text) !== false, bin2hex($text));
+
+	// true/false arguments: "false" as text is false; anything else odd is refused.
+	foreach ([
+		[['include_html' => 'false'], false], [['include_html' => 'FALSE'], false], [['include_html' => '0'], false], [['include_html' => 0], false],
+		[['include_html' => false], false], [['include_html' => 'true'], true], [['include_html' => 1], true], [[], true],
+		[['include_html' => 'nope'], null], [['include_html' => 2], null], [['include_html' => []], null], [['include_html' => 1.5], null],
+	] as [$args, $want]) {
+		$got = $call('flag', $args, 'include_html', true);
+		$check('flag ' . json_encode($args), $got === $want, var_export($got, true));
+	}
+
+	\Joomla\CMS\Uri\Uri::$root = 'https://site.example/api/';
+	$setServer('https://site.example/', '443', '203.0.113.5', true, 'https');
+	[$isErr, $text] = $run(['path' => 'index.php', 'include_html' => 'nope']);
+	$check('run: include_html "nope" refused', $isErr && str_contains($text, 'true or false'), $text);
+
+	// isLocal(): this machine, however it is written.
+	foreach ([
+		['127.0.0.1', true], ['127.1.2.3', true], ['0.0.0.0', true], ['0.1.2.3', true], ['::1', true], ['::', true],
+		['::127.0.0.1', true], ['::ffff:127.0.0.1', true], ['::ffff:0.0.0.0', true], ['0:0:0:0:0:0:0:1', true],
+		['203.0.113.5', false], ['10.0.0.5', false], ['2001:db8::5', false], ['not-an-ip', false],
+	] as [$ip, $want]) {
+		$got = $call('isLocal', $ip);
+		$check('isLocal ' . $ip, $got === $want, var_export($got, true));
+	}
 
 	@unlink($tmp . '/csmcpforj-fetch-rendered-url.lock');
 	@rmdir($tmp);

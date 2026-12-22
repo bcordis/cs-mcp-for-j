@@ -45,15 +45,28 @@ final class FetchRenderedUrlTool extends AbstractTool
 
 	/**
 	 * Server status pages that answer requests from the server itself
-	 * (Apache "Require local", cPanel, nginx, PHP-FPM). The fetch comes from
-	 * this server, so they are never fetched, whatever the site root. Matched
-	 * as the start of the first path segment, because nginx matches a
-	 * "location /nginx_status" by prefix.
+	 * (Apache "Require local", cPanel). The fetch comes from this server, so
+	 * they are never fetched, whatever the site root. Apache matches a
+	 * <Location> on whole path segments, so these are refused as the first
+	 * segment itself or followed by a separator ("server-information" works).
 	 */
-	private const SERVER_PAGES = ['server-status', 'server-info', 'whm-server-status', 'balancer-manager', 'ldap-status', 'nginx_status', 'nginx-status', 'basic_status', 'stub_status', 'fpm-status', 'php-fpm-status', 'ping'];
+	private const SERVER_PAGES = ['server-status', 'server-info', 'whm-server-status', 'balancer-manager', 'ldap-status'];
 
-	/** PHP-FPM's usual status path and nginx locations named after it: refused at the start of the domain root's first segment. */
-	private const DOMAIN_ROOT_PAGES = ['status'];
+	/**
+	 * nginx and PHP-FPM status locations. nginx matches "location /nginx_status"
+	 * by prefix, so these are refused at the start of the first segment.
+	 */
+	private const PREFIX_PAGES = ['nginx_status', 'nginx-status', 'basic_status', 'stub_status', 'fpm-status', 'php-fpm-status'];
+
+	/**
+	 * Ordinary words used for server pages too: PHP-FPM's status and ping
+	 * paths, and server tools that Linux packages install for every site with
+	 * "Require local" (so they answer this server's own address). Refused as
+	 * the domain root's first segment when it is the word itself or the word
+	 * followed by a separator ("status", "status/x", "status-x", "status.php"),
+	 * so pages such as "statusboard" or "pinging" still work.
+	 */
+	private const DOMAIN_ROOT_PAGES = ['status', 'ping', 'munin', 'phppgadmin', 'phpmyadmin', 'cacti', 'nagios', 'nagios3', 'nagios4', 'icinga', 'icingaweb2', 'zabbix'];
 
 	/**
 	 * Cloud metadata services outside the link-local ranges (Alibaba, Azure
@@ -114,9 +127,13 @@ final class FetchRenderedUrlTool extends AbstractTool
 			return ToolResult::error('path is required (url is accepted as an alias).');
 		}
 		$path        = $pathRaw;
-		$extractJ    = (bool) ($arguments['extract_jsonld'] ?? false);
-		$includeHtml = !isset($arguments['include_html']) || (bool) $arguments['include_html'];
+		$extractJ    = $this->flag($arguments, 'extract_jsonld', false);
+		$includeHtml = $this->flag($arguments, 'include_html', true);
 		$timeout     = 15;
+
+		if ($extractJ === null || $includeHtml === null) {
+			return ToolResult::error('extract_jsonld and include_html must be true or false.');
+		}
 
 		if (isset($arguments['timeout'])) {
 			$t = $arguments['timeout'];
@@ -134,30 +151,13 @@ final class FetchRenderedUrlTool extends AbstractTool
 			return ToolResult::error('path must be a plain URL or path: no spaces, backslashes or control characters (percent-encode them), at most 4000 characters.');
 		}
 
-		try {
-			$siteRoot = $this->siteRoot();
-			$target   = $this->siteTarget($siteRoot);
-		} catch (\RuntimeException $e) {
-			return ToolResult::error($e->getMessage());
-		}
-
-		// Normalise to absolute URL on this site, then check it is this site.
-		if (preg_match('#^https?://#i', $path) === 1) {
-			$absoluteUrl = $path;
-		} elseif (str_starts_with($path, '//') || preg_match('#^[a-z][a-z0-9+.-]*:#i', $path) === 1) {
+		if (str_starts_with($path, '//') || (preg_match('#^https?://#i', $path) !== 1 && preg_match('#^[a-z][a-z0-9+.-]*:#i', $path) === 1)) {
 			return ToolResult::error('Refusing to fetch: pass a path on this site or a full http(s) URL on it.');
-		} else {
-			$absoluteUrl = $siteRoot . ltrim($path, '/');
-		}
-
-		if (!$this->sameSite($absoluteUrl, $target, false)) {
-			return ToolResult::error('Refusing to fetch: that is not a page of this site. Pass a path, or a full URL on '
-				. $target['scheme'] . '://' . $target['host'] . ($target['port'] !== $this->defaultPort($target['scheme']) ? ':' . $target['port'] : '')
-				. $target['path'] . ' (inside the site\'s folder, no user name or password, not a server status page).');
 		}
 
 		// One page fetch at a time: each holds this PHP worker while another one
-		// serves the page, and a small pool must not be filled with them.
+		// serves the page (or a Live Site URL's name is looked up), and a small
+		// pool must not be filled with them.
 		$lock = $this->lock();
 
 		if ($lock === false) {
@@ -165,7 +165,7 @@ final class FetchRenderedUrlTool extends AbstractTool
 		}
 
 		if ($lock === null) {
-			return ToolResult::error('Could not create a lock file in Joomla\'s temp folder (Global Configuration → Server → Path to Temp Folder), so the page was not fetched: it must be writable, because only one page fetch may run at a time.');
+			return ToolResult::error('Could not create a lock file in Joomla\'s temp folder (Global Configuration → Server → Path to Temp Folder) or the site\'s tmp or cache folder, so the page was not fetched: one of them must be writable, because only one page fetch may run at a time.');
 		}
 
 		$deadline  = microtime(true) + $timeout;
@@ -173,6 +173,22 @@ final class FetchRenderedUrlTool extends AbstractTool
 		$refused   = null;
 
 		try {
+			try {
+				$siteRoot = $this->siteRoot();
+				$target   = $this->siteTarget($siteRoot);
+			} catch (\RuntimeException $e) {
+				return ToolResult::error($e->getMessage());
+			}
+
+			// Normalise to absolute URL on this site, then check it is this site.
+			$absoluteUrl = preg_match('#^https?://#i', $path) === 1 ? $path : $siteRoot . ltrim($path, '/');
+
+			if (!$this->sameSite($absoluteUrl, $target, false)) {
+				return ToolResult::error('Refusing to fetch: that is not a page of this site. Pass a path, or a full URL on '
+					. mb_scrub($target['scheme'] . '://' . $target['host'] . ($target['port'] !== $this->defaultPort($target['scheme']) ? ':' . $target['port'] : '')
+					. $target['path'], 'UTF-8') . ' (inside the site\'s folder, no user name or password, not a server status or server tool page).');
+			}
+
 			while (true) {
 				$response = $this->fetch($absoluteUrl, $target, max(1, (int) ceil($deadline - microtime(true))));
 
@@ -182,18 +198,23 @@ final class FetchRenderedUrlTool extends AbstractTool
 
 				$next = $this->resolveLocation($absoluteUrl, $response['location']);
 
-				// Between http and https only with a Live Site URL: without one, the
-				// other scheme's port on this server may be another listener.
-				$onSite = $this->sameSite($next, $target, $this->liveSite() !== '');
+				// The same characters as in a path argument are refused: parse_url()
+				// and curl read them differently. Between http and https only with a
+				// Live Site URL: without one, the other scheme's port on this server
+				// may be another listener.
+				$plain  = preg_match('#[\\\\\s[:cntrl:]]#', $next) !== 1;
+				$onSite = $plain && $this->sameSite($next, $target, $this->liveSite() !== '');
 
 				if (!$onSite || \count($redirects) >= self::MAX_REDIRECTS || microtime(true) >= $deadline) {
 					$refused = [
 						'to'       => mb_scrub($onSite ? $next : $this->shownAddress($next), 'UTF-8'),
 						'followed' => false,
 						'why'      => !$onSite
-							? ($this->sameSite($next, $target, true)
-								? 'It switches between http and https, which this tool follows only with a Live Site URL. ' . self::LIVE_SITE_HINT
-								: 'It leaves this site, and this tool only reads pages of this site.')
+							? (!$plain
+								? 'Its address has spaces, backslashes or control characters.'
+								: ($this->sameSite($next, $target, true)
+									? 'It switches between http and https, which this tool follows only with a Live Site URL. ' . self::LIVE_SITE_HINT
+									: 'It leaves this site, and this tool only reads pages of this site.'))
 							: (\count($redirects) >= self::MAX_REDIRECTS ? 'More than ' . self::MAX_REDIRECTS . ' redirects.' : 'Out of time.'),
 					];
 					break;
@@ -270,6 +291,41 @@ final class FetchRenderedUrlTool extends AbstractTool
 		}
 
 		return ToolResult::json($result);
+	}
+
+	/**
+	 * A true/false argument: a boolean, 1/0, or the text "true"/"false"/"1"/"0"
+	 * ("false" as text must not count as true). Null for anything else.
+	 */
+	private function flag(array $arguments, string $key, bool $default): ?bool
+	{
+		if (!isset($arguments[$key])) {
+			return $default;
+		}
+
+		$v = $arguments[$key];
+
+		if (\is_bool($v)) {
+			return $v;
+		}
+
+		if ($v === 1 || $v === 0) {
+			return $v === 1;
+		}
+
+		if (\is_string($v)) {
+			$v = strtolower(trim($v));
+
+			if (\in_array($v, ['true', '1', 'yes'], true)) {
+				return true;
+			}
+
+			if (\in_array($v, ['false', '0', 'no', ''], true)) {
+				return false;
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -354,7 +410,7 @@ final class FetchRenderedUrlTool extends AbstractTool
 				throw new \RuntimeException('Refusing to fetch: this server\'s own address is not known or not usable. ' . self::LIVE_SITE_HINT);
 			}
 
-			if ($this->isLoopback($ip)) {
+			if ($this->isLocal($ip)) {
 				throw new \RuntimeException('Refusing to fetch: this site is reached through a proxy on this server, so without a Live Site URL this tool can\'t tell which site would answer. ' . self::LIVE_SITE_HINT);
 			}
 
@@ -378,7 +434,7 @@ final class FetchRenderedUrlTool extends AbstractTool
 		}
 
 		if ($ips === []) {
-			throw new \RuntimeException('Could not look up the Live Site URL\'s address (' . $host . ').');
+			throw new \RuntimeException('Could not look up the Live Site URL\'s address (' . mb_scrub($host, 'UTF-8') . ').');
 		}
 
 		foreach ($ips as $ip) {
@@ -390,12 +446,37 @@ final class FetchRenderedUrlTool extends AbstractTool
 		return ['scheme' => $scheme, 'host' => $host, 'port' => $port, 'ip' => $ips[0], 'path' => $path];
 	}
 
-	private function isLoopback(string $ip): bool
+	/**
+	 * This machine itself: loopback (127/8, ::1) or "this host" (0/8, ::),
+	 * also as the IPv4 address inside an IPv6 one. A connection to any of
+	 * them reaches a listener on this server, not the address the request
+	 * came in on.
+	 */
+	private function isLocal(string $ip): bool
 	{
 		$bin = @inet_pton($ip);
 
-		return $bin !== false && ((\strlen($bin) === 4 && \ord($bin[0]) === 127) || $bin === inet_pton('::1')
-			|| (\strlen($bin) === 16 && str_starts_with(bin2hex($bin), '00000000000000000000ffff7f')));
+		if ($bin === false) {
+			return false;
+		}
+
+		$v4Local = static fn (string $four): bool => \strlen($four) === 4 && (\ord($four[0]) === 127 || \ord($four[0]) === 0);
+
+		if (\strlen($bin) === 4) {
+			return $v4Local($bin);
+		}
+
+		if ($bin === inet_pton('::1') || $bin === inet_pton('::')) {
+			return true;
+		}
+
+		foreach ($this->embeddedIpv4($bin) as $four) {
+			if ($v4Local($four)) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/** One of METADATA_IPS, also as the IPv4 address inside an IPv6 one. */
@@ -548,19 +629,31 @@ final class FetchRenderedUrlTool extends AbstractTool
 		$first = strtolower(explode('/', ltrim(substr($path, \strlen($target['path']) - 1), '/'))[0]);
 		$top   = strtolower(explode('/', ltrim($path, '/'))[0]);
 
-		foreach (self::SERVER_PAGES as $page) {
+		foreach (self::PREFIX_PAGES as $page) {
 			if (str_starts_with($first, $page) || str_starts_with($top, $page)) {
 				return false;
 			}
 		}
 
+		foreach (self::SERVER_PAGES as $page) {
+			if ($this->isWord($first, $page) || $this->isWord($top, $page)) {
+				return false;
+			}
+		}
+
 		foreach (self::DOMAIN_ROOT_PAGES as $page) {
-			if (str_starts_with($top, $page)) {
+			if ($this->isWord($top, $page)) {
 				return false;
 			}
 		}
 
 		return true;
+	}
+
+	/** The segment is the word itself, or the word followed by anything but a letter or digit. */
+	private function isWord(string $segment, string $word): bool
+	{
+		return str_starts_with($segment, $word) && preg_match('/^[a-z0-9]/', substr($segment, \strlen($word))) !== 1;
 	}
 
 	/**
@@ -637,26 +730,38 @@ final class FetchRenderedUrlTool extends AbstractTool
 	 * another fetch holds it, null when no lock file can be made (the fetch
 	 * is then refused: it never runs unlocked). Add-ons that fetch a page of
 	 * the site use the same file, so the two never hold two workers at once.
+	 * When the temp folder can't be written (a path left over from a move),
+	 * the site's own tmp folder, then its cache folder, is used instead.
 	 *
 	 * @return resource|false|null
 	 */
 	private function lock()
 	{
-		// The site's own temp folder, never a shared one another account could lock.
-		$dir    = (string) (Factory::getApplication()->get('tmp_path') ?: (\defined('JPATH_ROOT') ? JPATH_ROOT . '/tmp' : sys_get_temp_dir()));
-		$handle = @fopen(rtrim($dir, '/\\') . '/csmcpforj-fetch-rendered-url.lock', 'c');
+		// The site's own folders, never a shared one another account could lock.
+		$dirs = [(string) Factory::getApplication()->get('tmp_path')];
 
-		if ($handle === false) {
-			return null;
+		if (\defined('JPATH_ROOT')) {
+			$dirs[] = JPATH_ROOT . '/tmp';
+			$dirs[] = JPATH_ROOT . '/cache';
 		}
 
-		if (!flock($handle, LOCK_EX | LOCK_NB)) {
-			fclose($handle);
+		foreach (array_unique(array_filter($dirs, static fn (string $d): bool => trim($d) !== '')) as $dir) {
+			$handle = @fopen(rtrim($dir, '/\\') . '/csmcpforj-fetch-rendered-url.lock', 'c');
 
-			return false;
+			if ($handle === false) {
+				continue;
+			}
+
+			if (!flock($handle, LOCK_EX | LOCK_NB)) {
+				fclose($handle);
+
+				return false;
+			}
+
+			return $handle;
 		}
 
-		return $handle;
+		return null;
 	}
 
 	/**

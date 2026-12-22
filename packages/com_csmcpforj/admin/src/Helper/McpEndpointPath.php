@@ -50,6 +50,10 @@ final class McpEndpointPath
 			}
 		}
 
-		return rawurldecode($path) === rtrim(rawurldecode($apiBasePath), '/') . self::PATH;
+		// The base path may come decoded (from SCRIPT_NAME) or as written (a
+		// Live Site URL): either form names the same folder.
+		$path = rawurldecode($path);
+
+		return $path === rtrim($apiBasePath, '/') . self::PATH || $path === rtrim(rawurldecode($apiBasePath), '/') . self::PATH;
 	}
 }

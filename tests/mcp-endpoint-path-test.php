@@ -51,6 +51,9 @@ check($is('/sub/api/index.php/v1/mcp?x=1', '/sub/api/'), 'subfolder, base with t
 check($is('/my%20site/api/index.php/v1/mcp', '/my site/api'), 'encoded subfolder name');
 check($is('/api/index.php/v1/%6Dcp'), 'encoded letter decoded once (Joomla routes it to MCP too)');
 check($is('/api/index.php/v1%2Fmcp'), 'encoded slash decoded once (Joomla routes it to MCP too)');
+check($is('/a%2541/api/index.php/v1/mcp', '/a%41/api'), 'folder literally named "a%41" (base already decoded)');
+check($is('/my%20site/api/index.php/v1/mcp', '/my%20site/api'), 'base as written in a Live Site URL (encoded)');
+check(!$is('/a%2541/api/index.php/v1/users', '/a%41/api'), 'folder "a%41", another address');
 
 // 2. Not the endpoint: the H1 forms and every variant of them.
 check(!$is('/api/index.php/v1/users?x=/api/index.php/v1/mcp'), 'endpoint path in the query string');

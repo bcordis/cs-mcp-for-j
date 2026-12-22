@@ -608,8 +608,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 
 		// MCP for J's endpoint only: API application, and the request path is
 		// exactly the endpoint path. The query string never counts.
-		if (!$app->isClient('api') || !class_exists(McpEndpointPath::class)
-			|| !McpEndpointPath::matches((string) $app->input->server->get('REQUEST_URI', '', 'raw'), \Joomla\CMS\Uri\Uri::base(true))) {
+		if (!$app->isClient('api') || !self::isMcpEndpoint((string) $app->input->server->get('REQUEST_URI', '', 'raw'), \Joomla\CMS\Uri\Uri::base(true))) {
 			return;
 		}
 
@@ -1025,5 +1024,27 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 	public static function getBuiltinTools(): array
 	{
 		return self::BUILTIN_TOOLS;
+	}
+
+	/**
+	 * Is the request path exactly MCP for J's endpoint? The component's
+	 * McpEndpointPath decides; if this plugin was updated on its own and the
+	 * component doesn't have it yet, the same exact-path test runs here, so the
+	 * endpoint keeps working (only this plugin's request handling depends on
+	 * it; the api-authentication plugin refuses OAuth tokens without it).
+	 */
+	private static function isMcpEndpoint(string $requestUri, string $apiBasePath): bool
+	{
+		if (class_exists(McpEndpointPath::class)) {
+			return McpEndpointPath::matches($requestUri, $apiBasePath);
+		}
+
+		if ($requestUri === '' || $requestUri[0] !== '/') {
+			return false;
+		}
+
+		$path = rawurldecode(substr($requestUri, 0, strcspn($requestUri, '?#')));
+
+		return $path === rtrim($apiBasePath, '/') . '/index.php/v1/mcp';
 	}
 }
