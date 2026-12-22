@@ -694,10 +694,19 @@ abstract class AbstractTool implements ToolInterface
 	 */
 	protected function csmcpApplyFormTextFilters(object $model, array $data, array $formContext = []): array
 	{
-		$noForm = static fn (array $data): array => (array) FormDataFilter::cleanStrings(
-			$data,
-			static fn (string $value): string => (string) \Joomla\CMS\Component\ComponentHelper::filterText($value)
-		);
+		// Passwords are never text-filtered (their form fields use filter="raw").
+		$noForm = static function (array $data): array {
+			foreach ($data as $key => $value) {
+				if (!in_array($key, ['password', 'password1', 'password2'], true)) {
+					$data[$key] = FormDataFilter::cleanStrings(
+						$value,
+						static fn (string $text): string => (string) \Joomla\CMS\Component\ComponentHelper::filterText($text)
+					);
+				}
+			}
+
+			return $data;
+		};
 
 		if (!method_exists($model, 'getForm')) {
 			return $noForm($data);
