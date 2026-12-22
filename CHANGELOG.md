@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### 🔒 Security
+- **Restricted tools switch themselves off after a set time** ([#79](https://github.com/cybersalt/cs-mcp-for-j/issues/79)). A switch under Options → Restricted tools (Install extensions, Uninstall extensions, Change update sites, Change Global Configuration, Send mass mail) used to stay on until someone remembered to switch it off. Now each one switches itself off after **Switch off automatically after (minutes)**: 60 (1 hour) by default, 0 = never. From then on its tools are refused and the switch is saved as off. Saving the Options again doesn't restart a switch's clock, and an Options page left open while a switch went off can't quietly switch it back on.
+  - **Switches that stay on:** tick the ones your site needs on all the time (Send mass mail for scheduled AcyMailing campaigns, say). They never switch themselves off.
+  - **You can see it:** the Options screen and the Dashboard list each switch that is on, since when, who switched it on and when it switches itself off.
+  - **It's recorded:** the Logs get a line when a switch is switched on (and by whom), when one switches itself off, and when these settings change. The Super Users who receive system emails get an email when a switch goes on, or when the settings change while one is on (**Email Super Users when a switch goes on**, default on).
+  - ⚠️ **After the update:** a switch that is already on starts its clock at the first page load, so it switches itself off an hour later unless you tick it under Switches that stay on or set the time to 0.
+  - Saves through Joomla's web services API (`PATCH /api/index.php/v1/config/com_csmcpforj` with an API token) can no longer change the switches or these settings; they are changed on the Options screen only.
+
 ## 🔒 Version 2.18.1 (December 19, 2026)
 
 ### 🔒 Security
