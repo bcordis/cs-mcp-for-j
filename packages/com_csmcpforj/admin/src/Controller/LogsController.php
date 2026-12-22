@@ -30,6 +30,9 @@ final class LogsController extends BaseController
 {
 	private const VIEW_URL = 'index.php?option=com_csmcpforj&view=logs';
 
+	/** Log events (LIKE patterns) that only a Super User may delete. */
+	private const AUDIT_EVENTS = ['auth.protection%', 'protections.%'];
+
 	public function dump(): void
 	{
 		$this->checkToken('get');
@@ -103,12 +106,24 @@ final class LogsController extends BaseController
 			$query->where($db->quoteName('user_id') . ' = ' . (int) $scope);
 		}
 
+		// The record of protection changes and refused attempts is the audit
+		// trail for the people it names: only a Super User removes it.
+		if (!self::isSuperUser()) {
+			foreach (self::AUDIT_EVENTS as $pattern) {
+				$query->where($db->quoteName('event') . ' NOT LIKE ' . $db->quote($pattern));
+			}
+		}
+
 		$db->setQuery($query)->execute();
 
 		$this->setRedirect(Route::_(self::VIEW_URL, false), Text::plural('COM_CSMCPFORJ_LOGS_N_DELETED', (int) $db->getAffectedRows()));
 	}
 
-	/** Clear All empties the whole log, everyone's rows: core.admin only. */
+	/**
+	 * Clear All empties the whole log, everyone's rows, the protection audit
+	 * trail included: Super Users only (core.admin on MCP for J alone is not
+	 * enough, since that is what a delegated administrator holds).
+	 */
 	public function purge(): void
 	{
 		$this->checkToken();
@@ -117,10 +132,23 @@ final class LogsController extends BaseController
 			return;
 		}
 
+		if (!self::isSuperUser()) {
+			$this->setRedirect(Route::_(self::VIEW_URL, false), Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 'error');
+
+			return;
+		}
+
 		$db = Factory::getContainer()->get(DatabaseInterface::class);
 		$db->setQuery('TRUNCATE TABLE ' . $db->quoteName(ActivityLog::TABLE))->execute();
 
 		$this->setRedirect(Route::_(self::VIEW_URL, false), Text::_('COM_CSMCPFORJ_LOGS_PURGED'));
+	}
+
+	private static function isSuperUser(): bool
+	{
+		$user = Factory::getApplication()->getIdentity();
+
+		return $user !== null && $user->authorise('core.admin');
 	}
 
 	private function allowed(string $action): bool

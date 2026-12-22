@@ -217,6 +217,17 @@ $s = src($admin . 'OAuth/OAuthServer.php');
 check(str_contains($s, 'private const MAX_REDIRECT_URI_LENGTH = 2000;'), 'MAX_REDIRECT_URI_LENGTH = 2000');
 check(substr_count($s, 'strlen($uri) > self::MAX_REDIRECT_URI_LENGTH') === 2, 'redirect URI length checked for registration and CIMD');
 
+// Logs: the protection audit trail is deleted / cleared by Super Users only.
+$s = src($admin . 'Controller/LogsController.php');
+check(str_contains($s, "private const AUDIT_EVENTS = ['auth.protection%', 'protections.%'];"), 'logs: audit event patterns');
+$d = substr($s, (int) strpos($s, 'public function delete()'), 2500);
+check((bool) preg_match("/if \\(!self::isSuperUser\\(\\)\\) \\{\\s*foreach \\(self::AUDIT_EVENTS as \\\$pattern\\) \\{\\s*\\\$query->where\\(\\\$db->quoteName\\('event'\\) \\. ' NOT LIKE '/", $d), 'logs: delete keeps audit rows for non-Super Users');
+check(strpos($d, 'AUDIT_EVENTS') < strpos($d, '->execute()'), 'logs: audit filter added before the delete runs');
+$p = substr($s, (int) strpos($s, 'public function purge()'), 900);
+check(str_contains($p, 'if (!self::isSuperUser()) {') && strpos($p, 'isSuperUser') < strpos($p, 'TRUNCATE'), 'logs: Clear All needs a Super User');
+check(str_contains($s, "return \$user !== null && \$user->authorise('core.admin');"), 'logs: isSuperUser = global core.admin');
+check(str_contains(src($admin . 'View/Logs/HtmlView.php'), "if (\$user->authorise('core.admin')) {\n\t\t\t\t\t\$toolbar->popupButton('clear-all'"), 'logs: Clear All button for Super Users only');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

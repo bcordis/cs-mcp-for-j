@@ -93,8 +93,9 @@ final class HtmlView extends BaseHtmlView
 					->message('JGLOBAL_CONFIRM_DELETE')
 					->listCheck(true);
 
-				// Clear All removes everyone's rows (LogsController::purge()).
-				if ($user->authorise('core.admin', 'com_csmcpforj')) {
+				// Clear All removes everyone's rows and the protection audit trail
+				// (LogsController::purge()): Super Users only.
+				if ($user->authorise('core.admin')) {
 					$toolbar->popupButton('clear-all', 'COM_CSMCPFORJ_LOGS_BTN_CLEAR_ALL')
 						->icon('icon-trash')
 						->selector('csmcpforjClearLogModal')
