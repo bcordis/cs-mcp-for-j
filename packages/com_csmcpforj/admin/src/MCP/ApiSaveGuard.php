@@ -36,12 +36,9 @@ use Joomla\Database\DatabaseInterface;
  *    event, so the system plugin refuses that request outright
  *    (isPermissionsPatch(), onAfterApiRoute).
  *
- * What this does NOT stop: a Super User's token can do anything Joomla's
- * own API allows, for example create another Super User (/v1/users) and
- * sign in to the administrator with it, or put a script in an
- * administrator module. Those are Joomla's own powers for that account, not
- * a way through this guard; the README says to give AI apps tokens of
- * accounts that are not Super Users.
+ Scope: a Super User's token keeps every power Joomla's own API gives that
+ * account; this guard is about MCP for J's settings. The README says to give
+ * AI apps tokens of accounts that are not Super Users.
  *
  * A person on the Options screen (administrator application) is not
  * affected. set_mcp_for_j_options (an API request too) posts the stored
@@ -263,6 +260,35 @@ final class ApiSaveGuard
 		}
 
 		return [];
+	}
+
+	/**
+	 * A required Options field the save doesn't carry at all (a setting added
+	 * in an update, on a site whose Options haven't been saved since, or a
+	 * fresh install) gets its form default before Joomla validates an API
+	 * save, as the Options screen would show it. Without this every API save
+	 * of MCP for J's Options fails with "Field required" until someone saves
+	 * the Options once. A value that is there, even empty, is left to the
+	 * form's validation. Only top-level fields (com_config's data has no
+	 * groups) with a default.
+	 *
+	 * @param array<string,mixed> $data
+	 *
+	 * @return array<string,mixed>
+	 */
+	public static function fillMissingRequired(\SimpleXMLElement $xml, array $data): array
+	{
+		foreach ($xml->xpath('//field[@required="true" or @required="required" or @required="1"]') ?: [] as $field) {
+			$name = (string) ($field['name'] ?? '');
+
+			if ($name === '' || !isset($field['default']) || array_key_exists($name, $data) || $field->xpath('ancestor::fields[@name]')) {
+				continue;
+			}
+
+			$data[$name] = (string) $field['default'];
+		}
+
+		return $data;
 	}
 
 	/** True for a table this guard looks after. */

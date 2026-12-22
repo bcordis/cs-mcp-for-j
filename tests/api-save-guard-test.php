@@ -287,5 +287,40 @@ $spp = (string) file_get_contents($root . '/packages/plg_system_csmcpforj/src/To
 $check('set_plugin_params: own-plugin check is case-insensitive', str_contains($spp, "in_array(strtolower(\$folder), ['system', 'webservices', 'api-authentication'], true) && strtolower(\$element) === 'csmcpforj'"));
 // The permissions refusal logs only requests with a credential, once a minute.
 $check('wiring: permissions refusal log throttled', str_contains($plugin, "HTTP_X_JOOMLA_TOKEN") && str_contains($plugin, "time() - 60"));
+// --- 6. API save before the Options were ever saved (rc2) ----------------------------
+// A required field the save doesn't carry (restricted_auto_off_minutes, new in 2.19.0)
+// made every API save fail "Field required" until the Options were saved once.
+$xml = simplexml_load_file($admin . '/config.xml');
+$required = static function (\SimpleXMLElement $x, array $d): array {
+	// Joomla's Form: a required field with no value (missing or '') fails.
+	$missing = [];
+	foreach ($x->xpath('//field[@required="true" or @required="required" or @required="1"]') as $fl) {
+		$v = $d[(string) $fl['name']] ?? null;
+		if ($v === null || $v === '' || $v === []) {
+			$missing[] = (string) $fl['name'];
+		}
+	}
+	return $missing;
+};
+$stored2181 = ['read_only_mode' => '1', 'log_level' => 'all', 'tool_list_claude' => 'full'];
+$posted     = array_replace($stored2181, ['tool_list_claude' => 'lean']); // what com_config's API validates
+$check('before: the save is refused (Field required)', $required($xml, $posted) === ['restricted_auto_off_minutes']);
+$filled = G::fillMissingRequired($xml, $posted);
+$check('after: nothing required is missing', $required($xml, $filled) === []);
+$check('after: the limit gets its default 60', ($filled['restricted_auto_off_minutes'] ?? null) === '60');
+$check('after: RestrictedTimer reads 60', RestrictedTimer::minutes($filled) === 60);
+$check('after: the posted values are untouched', array_diff_key($filled, ['restricted_auto_off_minutes' => 1]) === $posted);
+$fresh = G::fillMissingRequired($xml, ['tool_list_claude' => 'lean']);
+$check('fresh install ({}): only the required field added', $fresh === ['tool_list_claude' => 'lean', 'restricted_auto_off_minutes' => '60']);
+$check('a value that is there is kept (30)', G::fillMissingRequired($xml, ['restricted_auto_off_minutes' => '30'])['restricted_auto_off_minutes'] === '30');
+$check('an empty value is left for validation', G::fillMissingRequired($xml, ['restricted_auto_off_minutes' => ''])['restricted_auto_off_minutes'] === '');
+$check('0 is kept as posted (the API guard then keeps the stored limit)', G::fillMissingRequired($xml, ['restricted_auto_off_minutes' => 0])['restricted_auto_off_minutes'] === 0);
+$synthetic = simplexml_load_string('<form><fieldset><field name="a" required="true" default="x"/><field name="b" required="true"/><field name="c" default="y"/></fieldset><fields name="g"><field name="d" required="true" default="z"/></fields></form>');
+$check('only required top-level fields with a default are filled', G::fillMissingRequired($synthetic, []) === ['a' => 'x']);
+$check('wiring: onContentBeforeValidateData subscribed', str_contains($plugin, "'onContentBeforeValidateData'      => 'onContentBeforeValidateData'"));
+$hook = substr($plugin, (int) strpos($plugin, 'public function onContentBeforeValidateData('), 1400);
+$check('wiring: API app, com_config.component, com_csmcpforj only', str_contains($hook, "isClient('api')") && str_contains($hook, "'com_config.component'") && str_contains($hook, "!== 'com_csmcpforj'"));
+$check('wiring: fills through ApiSaveGuard and hands the data back', str_contains($hook, 'ApiSaveGuard::fillMissingRequired(') && str_contains($hook, 'updateData($filled)'));
+
 echo "api-save-guard: $pass passed, $fail failed\n";
 exit($fail === 0 ? 0 : 1);

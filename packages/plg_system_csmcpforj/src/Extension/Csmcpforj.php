@@ -362,6 +362,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			'onAfterInitialiseDocument'        => 'onAfterInitialiseDocument',
 			'onAfterRoute'                     => 'onAfterRoute',
 			'onAfterApiRoute'                  => 'onAfterApiRoute',
+			'onContentBeforeValidateData'      => 'onContentBeforeValidateData',
 			'onUserBeforeSave'                 => 'onUserBeforeSave',
 			'onUserAfterSave'                  => 'onUserAfterSave',
 			'onUserAfterDelete'                => 'onUserAfterDelete',
@@ -929,6 +930,42 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 		}
 
 		throw new NotAllowed('MCP for J\'s permissions can\'t be changed through the web services API. Change them in Components > MCP for J > Options > Permissions.', 403);
+	}
+
+	/**
+	 * An API save of MCP for J's Options (com_config PATCH) on a site whose
+	 * Options haven't been saved since an update added a required field:
+	 * give that field its default before Joomla validates, so the save isn't
+	 * refused with "Field required". See ApiSaveGuard::fillMissingRequired().
+	 */
+	public function onContentBeforeValidateData($event): void
+	{
+		$app = $this->getApplication();
+
+		if ($app === null || !$app->isClient('api') || !class_exists(ApiSaveGuard::class) || !$event instanceof \Joomla\Event\Event) {
+			return;
+		}
+
+		$form = $event->getArgument('subject');
+		$data = $event->getArgument('data');
+
+		if (!$form instanceof \Joomla\CMS\Form\Form || !\is_array($data) || $form->getName() !== 'com_config.component') {
+			return;
+		}
+
+		$input     = $app->input;
+		$component = (string) $input->getString('component_name', '');
+		$component = $component !== '' ? $component : (string) $input->post->getString('component_name', '');
+
+		if (strtolower($component) !== 'com_csmcpforj' || !$form->getXml() instanceof \SimpleXMLElement) {
+			return;
+		}
+
+		$filled = ApiSaveGuard::fillMissingRequired($form->getXml(), $data);
+
+		if ($filled !== $data) {
+			method_exists($event, 'updateData') ? $event->updateData($filled) : $event->setArgument('data', $filled);
+		}
 	}
 
 	public function onAfterRoute(): void
