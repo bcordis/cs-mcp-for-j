@@ -175,7 +175,7 @@ final class ActivityLog
 	}
 
 	/** A key whose value is a credential (password, token, licence key, OAuth code, …). */
-	private static function isSecretKey(string $key): bool
+	public static function isSecretKey(string $key): bool
 	{
 		return preg_match('/pass(word|wd|phrase)?|pwd|secret|token|api[_-]?key|dlid|credential|private[_-]?key|download_url|download[_-]?key|extra[_-]?query|licen[cs]e|(^|[_-])auth([_-]|$)|auth_?code|authori[sz]ation|bearer|cookie|session|salt|^otp|_otp|otep|^code$/i', $key) === 1;
 	}

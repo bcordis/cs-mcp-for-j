@@ -239,9 +239,11 @@ check(str_contains(src($admin . 'View/Logs/HtmlView.php'), "if (\$user->authoris
 
 // Form filter: when the item's form can't load, strings still go through the user's Text Filters.
 $s = src($admin . 'MCP/AbstractTool.php');
-$f = substr($s, (int) strpos($s, 'protected function csmcpApplyFormTextFilters('), 1400);
-check(str_contains($f, 'ComponentHelper::filterText($text)'), 'form filter: fallback is filterText');
+$f = substr($s, (int) strpos($s, 'protected function csmcpApplyFormTextFilters('), 2400);
+check(str_contains($f, 'ComponentHelper::filterText($value)'), 'form filter: fallback is filterText');
 check(str_contains($f, "['password', 'password1', 'password2']"), 'form filter: fallback leaves passwords alone');
+check(str_contains($f, 'ActivityLog::isSecretKey($key)') && str_contains($f, '$data[$key] = $walk($value);'), 'form filter: fallback skips secret-named keys at any depth');
+check($log::isSecretKey('smtp_pass') && $log::isSecretKey('api_key') && !$log::isSecretKey('introtext'), 'isSecretKey is public and sane');
 check(substr_count($f, 'return $noForm($data);') === 4, 'form filter: all four no-form exits use the fallback');
 check(!preg_match('/\n\t\t\treturn \$data;\n\t\t\}(?!;)/', substr($f, 0, (int) strpos($f, 'FormDataFilter::decodeJsonGroups'))), 'form filter: no unfiltered early return');
 

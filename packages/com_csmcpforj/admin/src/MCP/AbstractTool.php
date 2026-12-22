@@ -11,6 +11,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\MCP;
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\FormDataFilter;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\CMSApplication;
@@ -694,18 +695,27 @@ abstract class AbstractTool implements ToolInterface
 	 */
 	protected function csmcpApplyFormTextFilters(object $model, array $data, array $formContext = []): array
 	{
-		// Passwords are never text-filtered (their form fields use filter="raw").
+		// Passwords and other secret-named values, at any depth, are never
+		// text-filtered (password fields use filter="raw"; keys and tokens are
+		// not HTML).
 		$noForm = static function (array $data): array {
-			foreach ($data as $key => $value) {
-				if (!in_array($key, ['password', 'password1', 'password2'], true)) {
-					$data[$key] = FormDataFilter::cleanStrings(
-						$value,
-						static fn (string $text): string => (string) \Joomla\CMS\Component\ComponentHelper::filterText($text)
-					);
-				}
-			}
+			$walk = static function (array $data) use (&$walk): array {
+				foreach ($data as $key => $value) {
+					if (is_string($key) && (in_array($key, ['password', 'password1', 'password2'], true) || ActivityLog::isSecretKey($key))) {
+						continue;
+					}
 
-			return $data;
+					if (is_array($value)) {
+						$data[$key] = $walk($value);
+					} elseif (is_string($value)) {
+						$data[$key] = (string) \Joomla\CMS\Component\ComponentHelper::filterText($value);
+					}
+				}
+
+				return $data;
+			};
+
+			return $walk($data);
 		};
 
 		if (!method_exists($model, 'getForm')) {
