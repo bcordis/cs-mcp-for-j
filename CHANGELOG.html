@@ -26,6 +26,12 @@
 <li>Logs: entries from visitors who aren't signed in are capped and removed first when the log is full.</li>
 <li>Logs: clearing the log, or deleting entries about protections or restricted tools, leaves a line saying who did it.</li>
 <li>Check connection: on a site without a Live Site URL, users who aren't Super Users can check only a normal public address (no IP address, local name or non-standard port).</li>
+<li><code>set_component_params</code> leaves Joomla Update's Update Source and Custom URL as they are; change them in System → Update: Joomla → Options.</li>
+<li>Link fields saved by a tool take normal links only: <code>javascript:</code>, <code>vbscript:</code> and <code>data:</code> links are refused with a message, and nothing is saved.</li>
+<li>Logs: when a Super User changes a protection setting, the log says who did it, with the old and the new value.</li>
+<li>Logs: <strong>Clear All</strong> needs <strong>Configure ACL &amp; Options</strong> on MCP for J; the Delete permission alone isn't enough any more.</li>
+<li>Logs: repeated entries about refused tokens, or refused settings changes, stop after 20 in an hour; the last one says so.</li>
+<li>Add-on catalog: <strong>Catalog endpoint URL</strong> must be an https address. If yours starts with http://, change it.</li>
 </ul>
 </li>
 </ul>
@@ -33,6 +39,7 @@
 <ul>
 <li><strong>A connection that signed in with OAuth no longer ends when the AI app sends the same renewal twice.</strong> An app gets a new access token every hour or so with its refresh token, and each renewal ends the old refresh token. When the old one came back, MCP for J took it for a stolen token and ended the whole connection. That also happened when the app itself sent the same renewal twice: two renewals at the same moment from the app's servers, or a retry after the first answer was lost on the way (a slow host or a proxy timeout). The app then held only refused tokens, the connection "broke at some point", and the only way back was to sign in again. Now the same refresh token sent again within 60 seconds of its renewal is answered again, at most 3 times, as long as the connection hasn't been ended (disconnected on the Dashboard, a password change, a blocked user). Any later reuse still ends the connection, as before. Each repeat is written to the Logs as a warning, and a refused reuse now says how long after the renewal it came. The spare tokens a repeat leaves behind (access token included) end at the app's next normal renewal, and a renewal never runs at the same moment as a disconnect.</li>
 <li><strong>An add-on's tools stay when its catalog entry doesn't say which folder the plugin it's for is in.</strong> MCP for J leaves out the tools of an add-on whose extension isn't installed, and such an entry counted as not installed. Now an installed, switched-on plugin of that name is enough.</li>
+<li><strong>OAuth sign-in also works at the MCP address without <code>index.php</code></strong> (<code>/api/v1/mcp</code>), on servers set up to answer there.</li>
 </ul>
 <h3>🚀 Added</h3>
 <ul>
