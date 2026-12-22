@@ -1,5 +1,18 @@
 # Changelog
 
+## 🔒 Unreleased
+
+**The Logs no longer keep the text an AI app sends to a tool.**
+
+### 🔒 Security
+- **Private text stays out of the Logs.** Components → MCP for J → Logs used to store what an AI app sent to a tool, up to 300 characters per value, and hid only passwords, tokens and keys. So a name, a note or a customer's message could be read there by someone who looks after MCP for J but may not see it elsewhere on the site. Now a tool call is stored with the tool, record ids, choices and yes/no values, and only the length of any text. Error messages are cleaned of what the app sent, of e-mail addresses and of the details of web addresses. This covers every tool, add-ons included, without updating the add-ons.
+  - **New setting:** Options → Logging → **Tool call details**. "Without private text" is the default. "Everything, including text" stores text again, for while you track down a problem; only a Super User can change it, and an AI app can't.
+  - ⚠️ **After the update:** entries already in the log keep their text until they expire (30 days by default). To remove them now, use **Clear All** on the Logs screen.
+  - An error message can still name something from the site's own records, such as a title of one word.
+
+### 🚀 Added
+- **For add-on developers:** a tool can name harmless arguments the Logs may keep, with `getLoggableArguments()` ([docs](docs/ADDON-DEVELOPMENT.md)).
+
 ## 🚀 Version 2.19.0 (December 22, 2026)
 
 **Restricted tools switch themselves off after a set time, MCP for J's protection settings are hardened for saves through Joomla's web services API, several checks are tightened, connections that sign in with OAuth no longer drop when the app renews twice, and a new Diagnostics page shows why a connection stops working.** The OAuth fix and the Diagnostics page were prompted by Brent Cordis's report that OAuth "breaks or refuses to work at some point". Thank you, Brent.

@@ -200,6 +200,19 @@ On Joomla 5.4.11 / 6.2.1 and later, Joomla itself also requires **Access Web Ser
 - Text written by site visitors (comments, form submissions) is the easiest way to get instructions in front of an AI model. Leave it out unless the tool is for moderating it, and label it as visitor text when you return it.
 - Joomla's action log entries are usually written by controllers, not models. A write tool that saves through a model must log the change itself.
 
+### What the Logs keep of a call
+
+You don't have to do anything to keep private data out of MCP for J's Logs. By default a call is stored with its ids, `true` / `false`, and values your schema lists in an `enum`; any other text or number is stored as `[text, 212 characters]` or `[number]`. Error messages are cleaned of what the app sent, of e-mail addresses and of quoted text of more than one word, and nothing of a successful answer is stored.
+
+- Put fixed choices in an `enum`, so they show up in the Logs.
+- When an argument is harmless and useful for support, such as the address a package was installed from, name it in an optional method. Arguments that look like secrets stay hidden whatever you list.
+
+```php
+public function getLoggableArguments(): array { return ['url']; }
+```
+
+- Don't put names or other people's data into error messages when an id will do.
+
 ## 6. Constructors must be cheap
 
 All tools are built on **every** MCP request (including `tools/list` and every single tool call) and on the Options page. A constructor that boots a component, queries the database or reads files slows down every request, for every add-on on the site.

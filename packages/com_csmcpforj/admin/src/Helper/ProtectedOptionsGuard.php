@@ -45,6 +45,7 @@ final class ProtectedOptionsGuard
 		'media_allow_svg',
 		'reset_token_on_password_change',
 		'log_level',
+		'log_arguments',
 		'log_retention_days',
 		'support_email',
 		'support_url',

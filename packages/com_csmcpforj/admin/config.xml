@@ -501,6 +501,18 @@
 			<option value="off">COM_CSMCPFORJ_CONFIG_LOG_LEVEL_OFF</option>
 		</field>
 		<field
+			name="log_arguments"
+			type="list"
+			label="COM_CSMCPFORJ_CONFIG_LOG_ARGUMENTS_LABEL"
+			description="COM_CSMCPFORJ_CONFIG_LOG_ARGUMENTS_DESC"
+			default="safe"
+			validate="options"
+			showon="log_level!:off"
+		>
+			<option value="safe">COM_CSMCPFORJ_CONFIG_LOG_ARGUMENTS_SAFE</option>
+			<option value="full">COM_CSMCPFORJ_CONFIG_LOG_ARGUMENTS_FULL</option>
+		</field>
+		<field
 			name="log_retention_days"
 			type="number"
 			label="COM_CSMCPFORJ_CONFIG_LOG_RETENTION_LABEL"

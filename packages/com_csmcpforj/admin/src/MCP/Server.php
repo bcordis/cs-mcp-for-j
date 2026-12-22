@@ -13,6 +13,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\MCP;
 
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\PermissionHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
+use Cybersalt\Component\Csmcpforj\Administrator\Log\CallPrivacy;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\ArgumentSecretGuard;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -123,6 +124,21 @@ final class Server
 
 		$started = hrtime(true);
 
+		if ($method === 'tools/call' && is_array($params)) {
+			ActivityLog::beginCall($this->unwrapRun($params)[1]);
+
+			try {
+				return $this->answer($method, $params, $id, $isNotification, $started);
+			} finally {
+				ActivityLog::endCall();
+			}
+		}
+
+		return $this->answer($method, $params, $id, $isNotification, $started);
+	}
+
+	private function answer(string $method, mixed $params, mixed $id, bool $isNotification, int $started): ?array
+	{
 		try {
 			$result = match ($method) {
 				'initialize'                => $this->handleInitialize($params),
@@ -391,8 +407,8 @@ final class Server
 				. (empty($result['isError']) ? '.' : ' and returned an error.'), [
 				'user_id' => (int) $this->actor->id,
 				'subject' => $name,
-				'details' => ['privilege' => $privilege, 'arguments' => ActivityLog::redact($arguments),
-					'result' => mb_substr((string) ($result['content'][0]['text'] ?? ''), 0, 4000)],
+				'details' => ['privilege' => $privilege, 'arguments' => $this->argumentsForLog($name, $arguments)]
+					+ $this->answerForLog((string) ($result['content'][0]['text'] ?? '')),
 			]);
 
 			return $result;
@@ -514,7 +530,7 @@ final class Server
 			$text = (string) ($result['content'][0]['text'] ?? '');
 
 			ActivityLog::warning('mcp', 'tools/call', $this->describeCall($method, $params) . ' returned an error: '
-				. mb_substr($text, 0, 300), $this->logContext($method, $params, $started, ['result' => mb_substr($text, 0, 4000)]));
+				. mb_substr($text, 0, 300), $this->logContext($method, $params, $started, $this->answerForLog($text)));
 
 			return;
 		}
@@ -558,6 +574,40 @@ final class Server
 		return [$name, $arguments, ''];
 	}
 
+	/** A tool's arguments as the log stores them: without private text, unless the site chose to keep it. */
+	private function argumentsForLog(string $name, array $arguments): array
+	{
+		if (ActivityLog::keepsText()) {
+			return ActivityLog::redact($arguments);
+		}
+
+		$tool = $this->registry->get($name);
+
+		if ($tool === null) {
+			return CallPrivacy::summarise($arguments);
+		}
+
+		try {
+			$loggable = method_exists($tool, 'getLoggableArguments') ? (array) $tool->getLoggableArguments() : [];
+
+			return CallPrivacy::summarise($arguments, $tool->getInputSchema(), $loggable);
+		} catch (Throwable $e) {
+			// A broken schema must not cost the entry, nor let text through.
+			return CallPrivacy::summarise($arguments);
+		}
+	}
+
+	/**
+	 * A tool's answer in the log: its size, and the text only when the site
+	 * chose to keep text. An error's first 300 characters are in the summary.
+	 */
+	private function answerForLog(string $text): array
+	{
+		return ActivityLog::keepsText()
+			? ['result' => mb_substr($text, 0, 4000)]
+			: ['result' => '[' . mb_strlen($text) . ' characters]'];
+	}
+
 	private function logContext(string $method, mixed $params, int $started, array $details = []): array
 	{
 		$context = [
@@ -568,7 +618,7 @@ final class Server
 		if ($method === 'tools/call' && is_array($params)) {
 			[$name, $arguments, $via] = $this->unwrapRun($params);
 			$context['subject'] = $name;
-			$details = ['arguments' => ActivityLog::redact($arguments)] + ($via === '' ? [] : ['via' => $via]) + $details;
+			$details = ['arguments' => $this->argumentsForLog($name, $arguments)] + ($via === '' ? [] : ['via' => $via]) + $details;
 		}
 
 		if ($details !== []) {

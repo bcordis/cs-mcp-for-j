@@ -31,7 +31,9 @@ use Joomla\Utilities\IpHelper;
  *     table is missing or the database refuses the write, the entry goes to
  *     PHP's error_log instead, and further writes in this request are skipped.
  *   - Callers never pass tokens, codes, client secrets or PKCE verifiers.
- *     redact() additionally masks secret-looking keys in tool arguments.
+ *   - What an AI app sends to a tool is private unless known to be harmless:
+ *     CallPrivacy keeps ids, choices and switches, and only the length of
+ *     text. Options → Logging can store the text too (redact()), for a while.
  *
  * Status values: success, info, warning, error. Sources: oauth (the
  * authorization server), auth (credentials arriving at the MCP endpoint),
@@ -98,6 +100,9 @@ final class ActivityLog
 	/** Merged into every entry written during this request (e.g. the OAuth app). */
 	private static array $requestContext = [];
 
+	/** The arguments of the tool call that is running, null between calls. */
+	private static ?array $call = null;
+
 	public static function success(string $source, string $event, string $summary, array $context = []): void
 	{
 		self::write('success', $source, $event, $summary, $context);
@@ -138,6 +143,30 @@ final class ActivityLog
 		self::$requestContext = array_merge(self::$requestContext, $context);
 	}
 
+	/**
+	 * A tool call starts: until endCall(), every entry is cleaned of what the
+	 * app sent, including the ones a tool writes itself (see CallPrivacy).
+	 */
+	public static function beginCall(array $arguments): void
+	{
+		self::$call = $arguments;
+	}
+
+	public static function endCall(): void
+	{
+		self::$call = null;
+	}
+
+	/** Options → Logging → Tool call details: store the text of arguments as well? Off by default. */
+	public static function keepsText(): bool
+	{
+		try {
+			return ComponentHelper::getParams('com_csmcpforj')->get('log_arguments', 'safe') === 'full';
+		} catch (\Throwable $e) {
+			return false;
+		}
+	}
+
 	/** 'all' (default), 'problems' (warnings and errors only) or 'off'. */
 	public static function level(): string
 	{
@@ -151,8 +180,9 @@ final class ActivityLog
 	}
 
 	/**
-	 * Copy of tool arguments that is safe to store: secret-looking keys are
-	 * masked, long strings shortened, deep or long structures cut off.
+	 * Copy of tool arguments with their text, for sites that chose to store it
+	 * (keepsText()): secret-looking keys are masked, long strings shortened,
+	 * deep or long structures cut off. The default is CallPrivacy::summarise().
 	 */
 	public static function redact(mixed $value, int $depth = 0): mixed
 	{
@@ -179,7 +209,7 @@ final class ActivityLog
 				break;
 			}
 
-			$out[$key] = is_string($key) && preg_match('/pass(word)?|secret|token|api[_-]?key|dlid|credential|private[_-]?key|download_url|download[_-]?key|extra[_-]?query/i', $key)
+			$out[$key] = is_string($key) && preg_match(CallPrivacy::SECRET_KEYS, $key)
 				? '[redacted]'
 				: self::redact($item, $depth + 1);
 		}
@@ -208,6 +238,28 @@ final class ActivityLog
 		return $out;
 	}
 
+	/** The details of an entry about a tool call, cleaned. 'arguments' is a summary already. */
+	private static function withoutPrivateText(mixed $details, array $arguments): mixed
+	{
+		if (is_string($details)) {
+			return CallPrivacy::clean($details, $arguments);
+		}
+
+		if (!is_array($details)) {
+			return $details;
+		}
+
+		foreach ($details as $key => $value) {
+			if ($key === 'trace' && is_string($value)) {
+				$details[$key] = CallPrivacy::cleanTrace($value);
+			} elseif ($key !== 'arguments') {
+				$details[$key] = self::withoutPrivateText($value, $arguments);
+			}
+		}
+
+		return $details;
+	}
+
 	private static function write(string $status, string $source, string $event, string $summary, array $context): void
 	{
 		if (self::$broken) {
@@ -222,6 +274,11 @@ final class ActivityLog
 
 		$context = array_merge(self::$requestContext, $context);
 		$details = $context['details'] ?? null;
+
+		if (self::$call !== null && !self::keepsText()) {
+			$summary = CallPrivacy::clean($summary, self::$call);
+			$details = self::withoutPrivateText($details, self::$call);
+		}
 
 		if ($source === 'oauth' || $source === 'auth') {
 			$ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
