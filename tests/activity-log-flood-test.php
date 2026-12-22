@@ -323,9 +323,14 @@ namespace {
 	foreach (array_slice($db->rows, 5, null, true) as $r) {
 		$r->event = 'protections.api_refused';
 	}
+	$make($db, 2, 0, 'warning');
+	foreach (array_slice($db->rows, 8, null, true) as $r) {
+		$r->event = 'protections.api_refused';
+	}
+	$make($db, 3000, 0, 'warning');
 	$make($db, 20500, 5, 'success');
 	ActivityLog::purge($db);
-	$check(count(array_filter($db->rows, static fn ($r) => $r->event !== 'e')) === 8, 'purge: protection audit rows survive the row cap');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->event !== 'e')) === 10, 'purge: protection audit rows survive the row cap');
 	$check(count($db->rows) === $max, 'purge: the cap is reached by removing other rows');
 
 	$db = new FakeDb();
