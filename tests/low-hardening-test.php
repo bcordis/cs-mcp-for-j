@@ -270,6 +270,12 @@ $s = src($tools . 'ReadAccessTrait.php');
 check(str_contains($s, "' OR ' . \$down . ' < ' . \$db->quote('0001-01-01 00:00:00') . ')'"), 'read rule: list SQL treats a zero Finish date as open');
 check(str_contains($s, "str_starts_with(\$down, '0000')"), 'read rule: single read treats a zero Finish date as open');
 
+// Privilege guard: a group with Web Services Login / API access counts as an admin group.
+require_once $root . '/' . $admin . 'MCP/Security/PrivilegeGuard.php';
+$pg = \Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\PrivilegeGuard::class;
+check(in_array('core.login.api', $pg::ADMIN_GROUP_ACTIONS, true) && in_array('core.api', $pg::ADMIN_GROUP_ACTIONS, true), 'ADMIN_GROUP_ACTIONS includes API login + API access');
+check(array_intersect(['core.admin', 'core.manage', 'core.login.admin'], $pg::ADMIN_GROUP_ACTIONS) === ['core.admin', 'core.manage', 'core.login.admin'], 'ADMIN_GROUP_ACTIONS keeps the admin rights');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

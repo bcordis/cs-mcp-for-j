@@ -49,8 +49,12 @@ final class PrivilegeGuard
 	/** Admin-type rights on a component asset. */
 	public const COMPONENT_ADMIN_ACTIONS = ['core.admin', 'core.manage', 'core.options'];
 
-	/** A group holding any of these on the root asset is an admin group. */
-	public const ADMIN_GROUP_ACTIONS = ['core.admin', 'core.manage', 'core.login.admin'];
+	/**
+	 * A group holding any of these on the root asset is an admin group. Web
+	 * Services Login and API access count too: a base group moved under such a
+	 * group (or new users put in it) would get the site's API.
+	 */
+	public const ADMIN_GROUP_ACTIONS = ['core.admin', 'core.manage', 'core.login.admin', 'core.login.api', 'core.api'];
 
 	/** com_users options that name the group new or guest users get. */
 	public const USER_GROUP_OPTIONS = ['new_usertype' => 2, 'guest_usergroup' => 1];
