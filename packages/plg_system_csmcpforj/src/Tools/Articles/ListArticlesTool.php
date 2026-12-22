@@ -122,39 +122,4 @@ final class ListArticlesTool extends AbstractTool
 			'articles' => $rows,
 		]);
 	}
-
-	/**
-	 * The articles Joomla would list for the caller, as a WHERE condition ('' =
-	 * all, for Super Users). With the Articles screen: the admin list's
-	 * Access rule on article and category. Otherwise the site's lists:
-	 * article and category in their viewing levels, category published, and
-	 * published or archived inside the dates, or also unpublished for someone
-	 * who may edit or change state on articles; plus their own articles when
-	 * they may edit their own (front-end editing opens those in any state).
-	 */
-	private function articlesReadCondition(User $actor): string
-	{
-		$scope = $this->readScope($actor, 'com_content');
-
-		if ($scope === 'all') {
-			return '';
-		}
-
-		$db       = $this->db;
-		$category = $this->readAccessCondition($actor, 'c');
-
-		if ($scope === 'admin') {
-			return '(' . $this->readAccessCondition($actor, 'a') . ' AND ' . $category . ')';
-		}
-
-		$editor  = $actor->authorise('core.edit', 'com_content') || $actor->authorise('core.edit.state', 'com_content');
-		$visible = '(' . $this->readSiteCondition($actor, 'a', 'state', $editor ? [0, 1, 2] : [1, 2], !$editor)
-			. ' AND ' . $category . ' AND ' . $db->quoteName('c.published') . ' = 1)';
-
-		if ($actor->authorise('core.edit.own', 'com_content') && (int) $actor->id > 0) {
-			$visible = '(' . $visible . ' OR ' . $db->quoteName('a.created_by') . ' = ' . (int) $actor->id . ')';
-		}
-
-		return $visible;
-	}
 }

@@ -36,6 +36,19 @@ final class PrivilegeGuard
 	/** Groups nothing is granted to on the root asset through MCP. */
 	public const BASE_GROUPS = [1 => 'Public', 9 => 'Guest', 2 => 'Registered'];
 
+	/**
+	 * Components whose admin screens install code, edit templates or
+	 * plugins, change sign-in or logging, or print admin HTML: Access
+	 * Administration Interface or Options on them are not granted through MCP.
+	 */
+	public const CODE_COMPONENTS = [
+		'com_installer', 'com_templates', 'com_plugins', 'com_joomlaupdate', 'com_users', 'com_config',
+		'com_languages', 'com_modules', 'com_scheduler', 'com_actionlogs', 'com_csmcpforj',
+	];
+
+	/** Admin-type rights on a component asset. */
+	public const COMPONENT_ADMIN_ACTIONS = ['core.admin', 'core.manage', 'core.options'];
+
 	/** A group holding any of these on the root asset is an admin group. */
 	public const ADMIN_GROUP_ACTIONS = ['core.admin', 'core.manage', 'core.login.admin'];
 
@@ -56,6 +69,24 @@ final class PrivilegeGuard
 
 	private const ADMIN_HINT = ' Tell the user: a Super User can do this in the Joomla admin, where the change is visible.';
 
+	/**
+	 * The groups new users and guests join, from com_users' options (as
+	 * stored, else Joomla's defaults).
+	 *
+	 * @param array<string, mixed> $usersOptions
+	 * @return list<int>
+	 */
+	public static function joinGroups(array $usersOptions): array
+	{
+		$ids = [];
+
+		foreach (self::USER_GROUP_OPTIONS as $key => $default) {
+			$ids = array_merge($ids, self::groupIds($usersOptions[$key] ?? $default));
+		}
+
+		return array_values(array_unique($ids));
+	}
+
 	/** Lower-case and trim a name the way the database compares it. */
 	public static function name(string $value): string
 	{
@@ -70,30 +101,52 @@ final class PrivilegeGuard
 	 * or a parent group through). Setting Denied, or removing an Allowed,
 	 * never grants anything.
 	 *
-	 * @param int|null $value  1 Allowed, 0 Denied, null Inherited (cell removed)
-	 * @param int|null $before the cell as stored now, same meaning
+	 * On any asset, admin-type rights are never granted to Public, Guest,
+	 * Registered or the groups new users and guests join; on the components
+	 * in CODE_COMPONENTS, Access Administration Interface and Options are
+	 * never granted to any group.
+	 *
+	 * @param int|null  $value       1 Allowed, 0 Denied, null Inherited (cell removed)
+	 * @param int|null  $before      the cell as stored now, same meaning
+	 * @param list<int> $extraBase   more groups treated like Public/Guest/Registered
+	 *                               (com_users new_usertype and guest_usergroup)
 	 */
-	public static function permissionRefusal(string $asset, int $groupId, string $permission, ?int $value, ?int $before): ?string
+	public static function permissionRefusal(string $asset, int $groupId, string $permission, ?int $value, ?int $before, array $extraBase = []): ?string
 	{
-		if (self::name($asset) !== self::ROOT_ASSET) {
-			return null;
-		}
-
 		$grants = $value === 1 || ($value === null && $before === 0);
 
 		if (!$grants) {
 			return null;
 		}
 
+		$asset  = self::name($asset);
 		$action = self::name($permission);
+		$base   = self::BASE_GROUPS[$groupId] ?? (in_array($groupId, array_map('intval', $extraBase), true) ? 'the group new users or guests join' : null);
+
+		if ($asset !== self::ROOT_ASSET) {
+			$component = explode('.', $asset)[0];
+
+			if ($base !== null && (in_array($action, self::ROOT_ADMIN_ACTIONS, true) || $action === 'core.options')) {
+				return 'Refused: ' . $action . ' on ' . $asset . ' for ' . $base . ' (group ' . $groupId . ') would give '
+					. 'every visitor or every registered user admin rights there, so MCP does not grant it.' . self::ADMIN_HINT;
+			}
+
+			if ($component === $asset && in_array($component, self::CODE_COMPONENTS, true)
+				&& in_array($action, self::COMPONENT_ADMIN_ACTIONS, true)) {
+				return 'Refused: ' . $action . ' on ' . $component . ' lets a group install code, edit templates or plugins, '
+					. 'or change sign-in or logging, so MCP does not grant it to any group.' . self::ADMIN_HINT;
+			}
+
+			return null;
+		}
 
 		if (in_array($action, self::ROOT_ADMIN_ACTIONS, true)) {
 			return 'Refused: ' . $action . ' on root.1 (Global Configuration permissions) gives a group control of the '
 				. 'whole site, so MCP does not grant it to any group.' . self::ADMIN_HINT;
 		}
 
-		if (isset(self::BASE_GROUPS[$groupId])) {
-			return 'Refused: a right granted on root.1 to ' . self::BASE_GROUPS[$groupId] . ' (group ' . $groupId . ') '
+		if ($base !== null) {
+			return 'Refused: a right granted on root.1 to ' . $base . ' (group ' . $groupId . ') '
 				. 'applies to every visitor or every registered user on the site, so MCP does not grant it.' . self::ADMIN_HINT;
 		}
 
@@ -147,9 +200,37 @@ final class PrivilegeGuard
 		return null;
 	}
 
+	/**
+	 * Why moving a user group under $newParentId is refused, or null. A move
+	 * under a group with admin rights is refused when the moved subtree holds
+	 * Public, Guest, Registered or a group new users or guests join: every
+	 * visitor or every new user would inherit those rights.
+	 *
+	 * @param list<int>           $subtree      the moved group and its descendants
+	 * @param list<int>           $extraBase    com_users new_usertype and guest_usergroup
+	 * @param callable(int): bool $isAdminGroup
+	 */
+	public static function groupMoveRefusal(array $subtree, int $newParentId, array $extraBase, callable $isAdminGroup): ?string
+	{
+		$protected = array_unique(array_merge(array_keys(self::BASE_GROUPS), array_map('intval', $extraBase)));
+		$hit       = array_values(array_intersect(array_map('intval', $subtree), $protected));
+
+		if ($hit === [] || !$isAdminGroup($newParentId)) {
+			return null;
+		}
+
+		return 'Refused: moving this group under group ' . $newParentId . ', which has administrator rights, would give '
+			. 'those rights to group ' . implode(', ', $hit) . ' (every visitor, every registered user or every new user).'
+			. self::ADMIN_HINT;
+	}
+
 	/** Why switching this extension off is refused, or null. */
 	public static function disableRefusal(string $type, string $folder, string $element): ?string
 	{
+		if (self::name($type) === 'component' && self::name($element) === 'com_actionlogs') {
+			return 'Refused: com_actionlogs is not switched off through MCP: it keeps the User Actions Log.' . self::ADMIN_HINT;
+		}
+
 		if (self::name($type) !== 'plugin') {
 			return null;
 		}
@@ -165,6 +246,30 @@ final class PrivilegeGuard
 		return 'Refused: plugin ' . $folder . '/' . $element . ' is not switched off through MCP: ' . $why
 			. '. Switching it off weakens sign-in or hides what was done.' . self::ADMIN_HINT;
 	}
+
+	/**
+	 * Why changing this plugin's options is refused, or null: the sign-in,
+	 * two-factor and action log plugins (the same lists as disableRefusal)
+	 * keep their settings out of MCP's reach.
+	 */
+	public static function pluginParamsRefusal(string $folder, string $element): ?string
+	{
+		$folder  = self::name($folder);
+		$element = self::name($element);
+		$why     = self::KEEP_ON_PLUGINS[$folder . '/' . $element] ?? self::KEEP_ON_FOLDERS[$folder] ?? null;
+
+		if ($why === null) {
+			return null;
+		}
+
+		return 'Refused: the options of plugin ' . $folder . '/' . $element . ' are not changed through MCP: ' . $why
+			. '. Changing them can weaken sign-in or hide what was done.' . self::ADMIN_HINT;
+	}
+
+	/** Components whose options are not changed through MCP, with why. */
+	public const KEEP_OPTIONS_COMPONENTS = [
+		'com_actionlogs' => 'its options decide which actions the User Actions Log records',
+	];
 
 	/** @return list<int> */
 	private static function groupIds(mixed $value): array

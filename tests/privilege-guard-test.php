@@ -43,8 +43,8 @@ function check(bool $ok, string $what): void
 }
 
 // 1. Root permissions.
-$p = static fn (string $asset, int $group, string $perm, ?int $value, ?int $before = null): bool
-	=> PrivilegeGuard::permissionRefusal($asset, $group, $perm, $value, $before) !== null;
+$p = static fn (string $asset, int $group, string $perm, ?int $value, ?int $before = null, array $extra = []): bool
+	=> PrivilegeGuard::permissionRefusal($asset, $group, $perm, $value, $before, $extra) !== null;
 
 foreach (PrivilegeGuard::ROOT_ADMIN_ACTIONS as $action) {
 	check($p('root.1', 6, $action, 1), "grant $action on root.1 to Manager refused");
@@ -67,7 +67,18 @@ check(!$p('root.1', 6, 'core.admin', 0), 'Denied core.admin on root.1 for Manage
 check(!$p('root.1', 6, 'core.manage', null, null), 'clearing an empty cell allowed');
 check(!$p('root.1', 6, 'core.create', 1), 'core.create on root.1 for Manager allowed');
 check(!$p('com_content', 2, 'core.create', 1), 'com_content rights for Registered allowed');
-check(!$p('com_content', 6, 'core.admin', 1), 'component core.admin is not a root.1 grant');
+check(!$p('com_content', 6, 'core.admin', 1), 'component core.admin on com_content for Manager allowed');
+check($p('com_content', 2, 'core.manage', 1), 'admin-type right on any component for Registered refused');
+check($p('com_content.category.8', 1, 'core.admin', 1), 'admin-type right on a category for Public refused');
+check($p('com_content', 13, 'core.options', 1, null, [13]), 'admin-type right for the new-user group refused');
+check(!$p('com_content', 13, 'core.create', 1, null, [13]), 'ordinary right for the new-user group allowed');
+check($p('root.1', 13, 'core.create', 1, null, [13]), 'any root.1 right for the new-user group refused');
+foreach (['com_installer', 'com_templates', 'com_plugins', 'COM_Users', 'com_modules'] as $c) {
+	check($p($c, 6, 'core.manage', 1), "core.manage on $c for Manager refused");
+}
+check($p('com_installer', 6, 'core.options', null, 0), 'removing a Denied Options on com_installer refused');
+check(!$p('com_installer', 6, 'core.manage', 0), 'Denied core.manage on com_installer allowed');
+check(!$p('com_templates', 6, 'core.edit', 1), 'core.edit on com_templates is not an admin-type right');
 
 // 2. com_users options.
 $admin   = static fn (int $g): bool => in_array($g, [6, 7, 8], true);
@@ -98,7 +109,27 @@ check($d('plugin', 'system', 'actionlogs'), 'system/actionlogs kept on');
 check(!$d('plugin', 'system', 'schemaorg'), 'system/schemaorg may be switched off');
 check(!$d('plugin', 'user', 'profile'), 'user/profile may be switched off');
 check(!$d('module', '', 'mod_login'), 'modules unaffected');
-check(!$d('component', '', 'com_actionlogs'), 'only plugins');
+check($d('component', '', 'com_actionlogs'), 'the User Actions Log component stays on');
+check(!$d('component', '', 'com_content'), 'other components may be switched off');
+
+// 3b. Plugin options: same lists as switching off.
+check(PrivilegeGuard::pluginParamsRefusal('Authentication', 'LDAP') !== null, 'authentication plugin options refused (any case)');
+check(PrivilegeGuard::pluginParamsRefusal('multifactorauth', 'totp') !== null, 'two-factor plugin options refused');
+check(PrivilegeGuard::pluginParamsRefusal('system', 'actionlogs') !== null, 'system/actionlogs options refused');
+check(PrivilegeGuard::pluginParamsRefusal('actionlog', 'joomla') !== null, 'action log plugin options refused');
+check(PrivilegeGuard::pluginParamsRefusal('system', 'schemaorg') === null, 'other plugin options allowed');
+check(isset(PrivilegeGuard::KEEP_OPTIONS_COMPONENTS['com_actionlogs']), 'com_actionlogs options kept out of set_component_params');
+
+// 3c. Group moves.
+$isAdmin = static fn (int $g): bool => in_array($g, [6, 7, 8], true);
+$m = static fn (array $sub, int $to, array $extra = []): bool => PrivilegeGuard::groupMoveRefusal($sub, $to, $extra, $isAdmin) !== null;
+check($m([2, 3, 4, 5, 10], 8), 'Registered (with its children) under Super Users refused');
+check($m([9], 7), 'Guest under Administrator refused');
+check($m([12], 6, [12]), 'the new-user group under Manager refused');
+check(!$m([12], 6), 'an ordinary group under Manager allowed');
+check(!$m([2, 3], 1), 'Registered under Public allowed');
+check(PrivilegeGuard::joinGroups([]) === [2, 1], 'join groups default to Registered and Public');
+check(PrivilegeGuard::joinGroups(['new_usertype' => '13', 'guest_usergroup' => 9]) === [13, 9], 'join groups read from com_users options');
 
 // 4. Static wiring.
 $tools = $root . '/packages/plg_system_csmcpforj/src/Tools';

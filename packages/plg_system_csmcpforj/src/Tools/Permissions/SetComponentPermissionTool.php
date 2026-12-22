@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Permissions;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\PrivilegeGuard;
+use Joomla\CMS\Component\ComponentHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Access\Rules;
@@ -121,7 +122,8 @@ final class SetComponentPermissionTool extends AbstractTool
 			$groupId,
 			$permission,
 			$value === null ? null : (int) $value,
-			$before === null ? null : (int) $before
+			$before === null ? null : (int) $before,
+			PrivilegeGuard::joinGroups(ComponentHelper::getParams('com_users')->toArray())
 		);
 
 		if ($refusal !== null) {

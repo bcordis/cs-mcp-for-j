@@ -108,12 +108,21 @@ namespace {
 	$p       = new ReadProbe();
 	$now     = '2026-12-22 12:00:00';
 	$super   = new User(1, [], [1, 2, 3, 6], true);
-	$manager = new User(2, ['com_content' => ['core.manage']], [1, 2]);
+	$manager = new User(2, ['com_content' => ['core.manage'], '' => ['core.login.admin']], [1, 2]);
+	$noLogin = new User(4, ['com_content' => ['core.manage']], [1, 2]);
 	$author  = new User(3, ['com_content.category.9' => ['core.create']], [1, 2]);
+
+	// The other article read tools use the same rule.
+	$tools = dirname(__DIR__) . '/packages/plg_system_csmcpforj/src/Tools';
+	check(str_contains((string) file_get_contents($tools . '/SchemaOrg/ListArticlesWithSchemaTool.php'), '$this->articlesReadCondition($actor)'), 'list_articles_with_schema uses the article read rule');
+	check(str_contains((string) file_get_contents($tools . '/SchemaOrg/GetArticleSchemaTool.php'), '$this->articleIdReadable($actor, $itemId)'), 'get_article_schema uses the article read rule');
+	$gfv = (string) file_get_contents($tools . '/Fields/GetFieldValuesTool.php');
+	check(str_contains($gfv, '$this->articleIdReadable($actor, $itemId)') && str_contains($gfv, '$this->categoryIdReadable($actor, $itemId, $component)'), 'get_custom_field_values uses the article and category read rules');
 
 	// Scope.
 	check($p->scope($super, 'com_content') === 'all', 'Super User sees everything');
 	check($p->scope($manager, 'com_content') === 'admin', 'Access Administration Interface gives the admin rule');
+	check($p->scope($noLogin, 'com_content') === 'site', 'Access Administration Interface without Administrator Login: site rule');
 	check($p->scope($author, 'com_content') === 'site', 'no admin screen gives the site rule');
 	check($p->scope($manager, 'com_modules') === 'site', 'the scope is per component');
 

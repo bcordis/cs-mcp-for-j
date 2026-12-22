@@ -140,6 +140,11 @@ final class SetComponentParamsTool extends AbstractTool
 			return ToolResult::error('Refusing to change ' . $component . ': ' . self::REFUSED_COMPONENTS[$component]);
 		}
 
+		if (isset(PrivilegeGuard::KEEP_OPTIONS_COMPONENTS[$component])) {
+			return ToolResult::error('Refused: ' . $component . '\'s options are not changed through MCP: '
+				. PrivilegeGuard::KEEP_OPTIONS_COMPONENTS[$component] . '. Tell the user: a Super User can change them in the Joomla admin.');
+		}
+
 		$patch = $arguments['params'] ?? null;
 
 		if (!is_array($patch) || ($patch !== [] && array_is_list($patch))) {

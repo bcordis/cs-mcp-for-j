@@ -39,7 +39,8 @@ trait ReadAccessTrait
 			return 'all';
 		}
 
-		return $actor->authorise('core.manage', $component) ? 'admin' : 'site';
+		// The admin screen needs Administrator Login too, as Joomla's dispatcher asks.
+		return $actor->authorise('core.login.admin') && $actor->authorise('core.manage', $component) ? 'admin' : 'site';
 	}
 
 	/** @return list<int> The caller's viewing levels, never empty. */
@@ -159,5 +160,121 @@ trait ReadAccessTrait
 		}
 
 		return true;
+	}
+
+	/**
+	 * Whether Joomla would show this article to the caller: everything to a
+	 * Super User; any article they may edit (the edit screen opens it in
+	 * any state); with the Articles screen, the admin list's Access rule;
+	 * otherwise the site's article view (published or archived, inside its
+	 * dates unless they may change its state, article and category in their
+	 * viewing levels, category published).
+	 *
+	 * @param array<string, mixed> $row
+	 */
+	private function articleReadable(User $actor, array $row): bool
+	{
+		$scope = $this->readScope($actor, 'com_content');
+
+		if ($scope === 'all') {
+			return true;
+		}
+
+		// Editable by them (ArticleAclTrait::requireArticleEdit's rule).
+		$asset = 'com_content.article.' . (int) $row['id'];
+
+		if ($actor->authorise('core.edit', $asset)
+			|| ((int) $actor->id > 0 && $actor->authorise('core.edit.own', $asset) && (int) $row['created_by'] === (int) $actor->id)) {
+			return true;
+		}
+
+		if (!self::readLevelAllowed($actor, $row['access']) || !self::readLevelAllowed($actor, $row['category_access'])) {
+			return false;
+		}
+
+		if ($scope === 'admin') {
+			return true;
+		}
+
+		// Published or archived category, as the site's article view (c.published > 0).
+		if (!in_array((int) $row['category_published'], [1, 2], true)) {
+			return false;
+		}
+
+		if ($actor->authorise('core.edit.state', 'com_content.article.' . (int) $row['id'])) {
+			return true;
+		}
+
+		return in_array((int) $row['state'], [1, 2], true)
+			&& self::readInPublishWindow($row['publish_up'], $row['publish_down'], self::readNowUtc());
+	}
+
+	/**
+	 * The articles Joomla would list for the caller, as a WHERE condition ('' =
+	 * all, for Super Users). With the Articles screen: the admin list's
+	 * Access rule on article and category. Otherwise the site's lists:
+	 * article and category in their viewing levels, category published, and
+	 * published or archived inside the dates, or also unpublished for someone
+	 * who may edit or change state on articles; plus their own articles when
+	 * they may edit their own (front-end editing opens those in any state).
+	 */
+	private function articlesReadCondition(User $actor): string
+	{
+		$scope = $this->readScope($actor, 'com_content');
+
+		if ($scope === 'all') {
+			return '';
+		}
+
+		$db       = $this->db;
+		$category = $this->readAccessCondition($actor, 'c');
+
+		if ($scope === 'admin') {
+			return '(' . $this->readAccessCondition($actor, 'a') . ' AND ' . $category . ')';
+		}
+
+		$editor  = $actor->authorise('core.edit', 'com_content') || $actor->authorise('core.edit.state', 'com_content');
+		$visible = '(' . $this->readSiteCondition($actor, 'a', 'state', $editor ? [0, 1, 2] : [1, 2], !$editor)
+			. ' AND ' . $category . ' AND ' . $db->quoteName('c.published') . ' IN (1,2))';
+
+		if ($actor->authorise('core.edit.own', 'com_content') && (int) $actor->id > 0) {
+			$visible = '(' . $visible . ' OR ' . $db->quoteName('a.created_by') . ' = ' . (int) $actor->id . ')';
+		}
+
+		return $visible;
+	}
+
+	/**
+	 * articleReadable() for an article id: loads what it needs. False when
+	 * the article does not exist.
+	 */
+	private function articleIdReadable(User $actor, int $id): bool
+	{
+		$db  = $this->db;
+		$row = $db->setQuery(
+			$db->getQuery(true)
+				->select($db->quoteName(['a.id', 'a.created_by', 'a.access', 'a.state', 'a.publish_up', 'a.publish_down']))
+				->select([$db->quoteName('c.access', 'category_access'), $db->quoteName('c.published', 'category_published')])
+				->from($db->quoteName('#__content', 'a'))
+				->leftJoin($db->quoteName('#__categories', 'c') . ' ON ' . $db->quoteName('c.id') . ' = ' . $db->quoteName('a.catid'))
+				->where($db->quoteName('a.id') . ' = ' . $id)
+		)->loadAssoc();
+
+		return is_array($row) && $this->articleReadable($actor, $row);
+	}
+
+	/** readCategoryRow() for a category id of $extension. False when it does not exist. */
+	private function categoryIdReadable(User $actor, int $id, string $extension): bool
+	{
+		$db  = $this->db;
+		$row = $db->setQuery(
+			$db->getQuery(true)
+				->select($db->quoteName(['id', 'access', 'published', 'created_user_id']))
+				->from($db->quoteName('#__categories'))
+				->where($db->quoteName('id') . ' = ' . $id)
+				->where($db->quoteName('extension') . ' = ' . $db->quote($extension))
+		)->loadAssoc();
+
+		return is_array($row) && $this->readCategoryRow($actor, $row, $extension, $this->readScope($actor, $extension));
 	}
 }

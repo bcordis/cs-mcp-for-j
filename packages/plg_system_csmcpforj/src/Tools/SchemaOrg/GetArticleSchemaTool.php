@@ -23,6 +23,8 @@ use Joomla\CMS\User\User;
  */
 final class GetArticleSchemaTool extends AbstractTool
 {
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
+
 	public function getName(): string { return 'get_article_schema'; }
 
 	public function getDescription(): string
@@ -52,6 +54,11 @@ final class GetArticleSchemaTool extends AbstractTool
 	{
 		$itemId  = $this->requireItemOrArticleId($arguments);
 		$context = (string) ($arguments['context'] ?? 'com_content.article');
+
+		// An article's schema is part of the article: only for those the caller may see.
+		if ($context === 'com_content.article' && !$this->articleIdReadable($actor, $itemId)) {
+			return ToolResult::error('Article ' . $itemId . ' not found, or your account may not see it.');
+		}
 
 		$query = $this->db->getQuery(true)
 			->select($this->db->quoteName(['id', 'itemId', 'context', 'schemaType', 'schema']))

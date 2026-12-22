@@ -49,6 +49,9 @@ final class SetFieldValueTool extends AbstractTool
 	use UsersAclTrait;
 	use FieldValueSafetyTrait;
 
+	/** @var array<string, Form> One-field forms by filter, built once per call. */
+	private array $filterForms = [];
+
 	public function getName(): string { return 'set_custom_field_value'; }
 
 	public function getDescription(): string
@@ -326,46 +329,132 @@ final class SetFieldValueTool extends AbstractTool
 			return $values;
 		}
 
-		$type = (string) $field['type'];
+		$type   = (string) $field['type'];
+		$params = (string) ($field['fieldparams'] ?? '');
+		$out    = [];
 
+		foreach ($values as $v) {
+			$out[] = $type === 'subform' ? $this->filterSubformValue($params, $v) : $this->filterOneValue($type, $params, $v);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * One value of a field of $type, as the edit screen's form would filter
+	 * it: URL fields are checked as links; Text, Text Area and Editor go
+	 * through the field's Filter; any other type that holds HTML goes through
+	 * the user's Text Filters, so no field type takes markup the user could
+	 * not post on the edit screen.
+	 */
+	private function filterOneValue(string $type, string $fieldParams, string $value): string
+	{
 		if ($type === 'url') {
-			foreach ($values as $v) {
-				$problem = self::fieldValueUrlProblem($v);
+			$problem = self::fieldValueUrlProblem($value);
 
-				if ($problem !== null) {
-					throw new McpException(-32602, 'Nothing was saved. The URL ' . $problem . '.');
-				}
+			if ($problem !== null) {
+				throw new McpException(-32602, 'Nothing was saved. The URL ' . $problem . '.');
 			}
 
-			return $values;
+			return $value;
 		}
 
 		$plugin = PluginHelper::getPlugin('fields', $type);
 		$filter = self::fieldValueFilter(
 			$type,
-			(string) ($field['fieldparams'] ?? ''),
+			$fieldParams,
 			is_object($plugin) && isset($plugin->params) ? (string) $plugin->params : null
 		);
 
 		if ($filter === null) {
-			return $values;
+			if (!str_contains($value, '<')) {
+				return $value;
+			}
+
+			$filter = self::$defaultFieldFilter;
 		}
 
-		// A one-field form with the field's filter, so Joomla's own form
-		// filtering runs exactly as on the edit screen.
-		$form = new Form('csmcpforj.fieldvalue');
-		$xml  = new \SimpleXMLElement('<form><field name="value" type="text"/></form>');
-		$xml->field['filter'] = $filter;
-		$form->load($xml);
-
-		$out = [];
-
-		foreach ($values as $v) {
-			$filtered = $form->filter(['value' => $v]);
-			$value    = is_array($filtered) ? ($filtered['value'] ?? '') : '';
-			$out[]    = is_scalar($value) ? (string) $value : '';
+		// A one-field form with the filter, so Joomla's own form filtering
+		// runs exactly as on the edit screen.
+		if (!isset($this->filterForms[$filter])) {
+			$form = new Form('csmcpforj.fieldvalue.' . md5($filter));
+			$xml  = new \SimpleXMLElement('<form><field name="value" type="text"/></form>');
+			$xml->field['filter'] = $filter;
+			$form->load($xml);
+			$this->filterForms[$filter] = $form;
 		}
 
-		return $out;
+		$filtered = $this->filterForms[$filter]->filter(['value' => $value]);
+		$result   = is_array($filtered) ? ($filtered['value'] ?? '') : '';
+
+		return is_scalar($result) ? (string) $result : '';
+	}
+
+	/**
+	 * A subform value (one JSON string of rows: {"row0": {"field7": "..."}})
+	 * with each subfield's value filtered by that subfield's own type and
+	 * Filter, as the edit screen does row by row.
+	 */
+	private function filterSubformValue(string $fieldParams, string $value): string
+	{
+		$rows = json_decode($value, true);
+
+		if (!is_array($rows)) {
+			return $this->filterOneValue('', '', $value);
+		}
+
+		$ids = [];
+
+		foreach ($rows as $row) {
+			if (is_array($row)) {
+				foreach (array_keys($row) as $key) {
+					if (preg_match('/^field(\d+)$/', (string) $key, $m)) {
+						$ids[(int) $m[1]] = true;
+					}
+				}
+			}
+		}
+
+		$subfields = [];
+
+		if ($ids !== []) {
+			$list = $this->db->setQuery(
+				$this->db->getQuery(true)
+					->select($this->db->quoteName(['id', 'type', 'fieldparams']))
+					->from($this->db->quoteName('#__fields'))
+					->where($this->db->quoteName('id') . ' IN (' . implode(',', array_map('intval', array_keys($ids))) . ')')
+			)->loadAssocList('id') ?: [];
+
+			foreach ($list as $id => $sub) {
+				$subfields['field' . (int) $id] = $sub;
+			}
+		}
+
+		$clean = function ($leaf, string $type, string $params) use (&$clean) {
+			if (is_array($leaf)) {
+				return array_map(static fn ($x) => $clean($x, $type, $params), $leaf);
+			}
+
+			if (!is_string($leaf)) {
+				return $leaf;
+			}
+
+			// A subform inside a subform is not offered by Joomla; treat it as text.
+			return $this->filterOneValue($type === 'subform' ? '' : $type, $params, $leaf);
+		};
+
+		foreach ($rows as $r => $row) {
+			if (!is_array($row)) {
+				$rows[$r] = $clean($row, '', '');
+				continue;
+			}
+
+			foreach ($row as $key => $leaf) {
+				$sub            = $subfields[(string) $key] ?? null;
+				$rows[$r][$key] = $clean($leaf, (string) ($sub['type'] ?? ''), (string) ($sub['fieldparams'] ?? ''));
+			}
+		}
+
+		return (string) json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 	}
 }

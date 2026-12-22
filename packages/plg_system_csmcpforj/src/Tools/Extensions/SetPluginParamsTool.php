@@ -115,6 +115,14 @@ final class SetPluginParamsTool extends AbstractTool
 			);
 		}
 
+		// Sign-in, two-factor and action log plugins (Security\PrivilegeGuard),
+		// by the names of the row found.
+		$guarded = PrivilegeGuard::pluginParamsRefusal($foundFolder, $foundElement);
+
+		if ($guarded !== null) {
+			return ToolResult::error($guarded);
+		}
+
 		// `protected` is a hard refusal — those plugins are flagged by Joomla as
 		// dangerous to modify (e.g. plg_system_logout). `locked` is softer:
 		// plg_system_schemaorg and friends ship locked but are obviously

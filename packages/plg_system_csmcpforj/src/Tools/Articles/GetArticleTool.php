@@ -17,7 +17,6 @@ use Joomla\CMS\User\User;
 
 final class GetArticleTool extends AbstractTool
 {
-	use ArticleAclTrait;
 	use ItemAssociationsTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Fields\FieldValuesTrait;
@@ -125,51 +124,5 @@ final class GetArticleTool extends AbstractTool
 		$row['custom_fields'] = $this->itemFieldValues($actor, 'com_content.article', $id, (int) $row['catid'])['fields'];
 
 		return ToolResult::json($row);
-	}
-
-	/**
-	 * Whether Joomla would show this article to the caller: everything to a
-	 * Super User; any article they may edit (the edit screen opens it in
-	 * any state); with the Articles screen, the admin list's Access rule;
-	 * otherwise the site's article view (published or archived, inside its
-	 * dates unless they may change its state, article and category in their
-	 * viewing levels, category published).
-	 *
-	 * @param array<string, mixed> $row
-	 */
-	private function articleReadable(User $actor, array $row): bool
-	{
-		$scope = $this->readScope($actor, 'com_content');
-
-		if ($scope === 'all') {
-			return true;
-		}
-
-		try {
-			$this->requireArticleEdit($actor, (object) ['id' => (int) $row['id'], 'created_by' => (int) $row['created_by']]);
-
-			return true;
-		} catch (\Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException) {
-			// Not editable by them: the read rules below decide.
-		}
-
-		if (!self::readLevelAllowed($actor, $row['access']) || !self::readLevelAllowed($actor, $row['category_access'])) {
-			return false;
-		}
-
-		if ($scope === 'admin') {
-			return true;
-		}
-
-		if ((int) $row['category_published'] !== 1) {
-			return false;
-		}
-
-		if ($actor->authorise('core.edit.state', 'com_content.article.' . (int) $row['id'])) {
-			return true;
-		}
-
-		return in_array((int) $row['state'], [1, 2], true)
-			&& self::readInPublishWindow($row['publish_up'], $row['publish_down'], self::readNowUtc());
 	}
 }
