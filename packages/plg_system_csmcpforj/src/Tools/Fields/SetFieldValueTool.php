@@ -14,7 +14,12 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\Articles\ArticleAclTrait;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\Users\UsersAclTrait;
+use Joomla\CMS\Form\Form;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\User\User;
+use Joomla\Database\ParameterType;
 
 /**
  * Sets a custom field's value on a specific item (e.g. an article) by writing
@@ -32,9 +37,18 @@ use Joomla\CMS\User\User;
  *     value, as FieldModel::setFieldValue() does for multiple values. An
  *     empty array removes the item's value, so the field falls back to its
  *     default value, as when the box is cleared on the edit screen.
+ *
+ * Permissions are the item's edit screen's: the field's "Edit Custom Field
+ * Value" and Access level, plus the right to edit the item itself (an article,
+ * a user, a contact or a category; other contexts need a Super User). The item
+ * must exist. Values go through the field's Filter as on that screen.
  */
 final class SetFieldValueTool extends AbstractTool
 {
+	use ArticleAclTrait;
+	use UsersAclTrait;
+	use FieldValueSafetyTrait;
+
 	public function getName(): string { return 'set_custom_field_value'; }
 
 	public function getDescription(): string
@@ -44,7 +58,8 @@ final class SetFieldValueTool extends AbstractTool
 			. '(an array of strings, for checkboxes, multiple-select lists and other multi-value '
 			. 'fields; replaces every stored value). An empty value ("" or []) removes the stored value '
 			. 'so the field falls back to its default, as when it is cleared in the Joomla admin. '
-			. 'Respects the field\'s "Edit Custom Field Value" permission. Subform values are one JSON string in value. Use list_custom_fields to '
+			. 'Respects the field\'s "Edit Custom Field Value" permission and Access level, and needs the right to edit the item, '
+			. 'as on its Joomla edit screen; text values go through the field\'s Filter (Text Filters by default). Subform values are one JSON string in value. Use list_custom_fields to '
 			. 'find a field id and its context — the item_id is the id of the row in that context '
 			. '(e.g. #__content.id for com_content.article). Read the stored values back with get_custom_field_values.';
 	}
@@ -79,7 +94,7 @@ final class SetFieldValueTool extends AbstractTool
 
 		$field = $this->db->setQuery(
 			$this->db->getQuery(true)
-				->select($this->db->quoteName(['id', 'type', 'context']))
+				->select($this->db->quoteName(['id', 'type', 'context', 'access', 'fieldparams']))
 				->from($this->db->quoteName('#__fields'))
 				->where($this->db->quoteName('id') . ' = ' . $fieldId)
 		)->loadAssoc();
@@ -98,6 +113,16 @@ final class SetFieldValueTool extends AbstractTool
 				. 'and your account is not allowed to change its value. This is the same rule as in the Joomla admin.'
 			);
 		}
+
+		// The edit screen only shows fields whose Access level the user can
+		// view (FieldsModel); Super Users see them all.
+		if (!$actor->authorise('core.admin') && !in_array((int) $field['access'], array_map('intval', $actor->getAuthorisedViewLevels()), true)) {
+			return ToolResult::error('Permission denied: custom field ' . $fieldId . ' has an Access level your account cannot view, '
+				. 'so it is not on the edit screen for you. This is the same rule as in the Joomla admin.');
+		}
+
+		// The item must exist and the caller must be allowed to edit it.
+		$this->requireCanEditFieldItem($actor, (string) $field['context'], $itemId);
 
 		if ($hasValues) {
 			if (!is_array($arguments['values']) || !array_is_list($arguments['values'])) {
@@ -124,6 +149,13 @@ final class SetFieldValueTool extends AbstractTool
 			if ($values[0] === '') {
 				$values = [];
 			}
+		}
+
+		$values = $this->filterFieldValues($field, $values);
+
+		// A single value the filter emptied is a cleared field, as above.
+		if (!$hasValues && $values === ['']) {
+			$values = [];
 		}
 
 		$where = [
@@ -185,5 +217,155 @@ final class SetFieldValueTool extends AbstractTool
 			'context'      => $field['context'],
 			'values_count' => count($values),
 		]);
+	}
+
+	/**
+	 * The right to edit the item a value belongs to, as its edit screen asks
+	 * for it. Throws when the item does not exist or the caller may not edit it.
+	 */
+	private function requireCanEditFieldItem(User $actor, string $context, int $itemId): void
+	{
+		$db = $this->db;
+
+		if ($context === 'com_content.article') {
+			$article = $db->setQuery($db->getQuery(true)
+				->select($db->quoteName(['id', 'created_by']))
+				->from($db->quoteName('#__content'))
+				->where($db->quoteName('id') . ' = :id')->bind(':id', $itemId, ParameterType::INTEGER))->loadObject();
+
+			if (!$article) {
+				throw new McpException(-32602, 'Article ' . $itemId . ' not found.');
+			}
+
+			$this->requireArticleEdit($actor, $article);
+
+			return;
+		}
+
+		if ($context === 'com_users.user') {
+			$exists = $db->setQuery($db->getQuery(true)
+				->select($db->quoteName('id'))
+				->from($db->quoteName('#__users'))
+				->where($db->quoteName('id') . ' = :id')->bind(':id', $itemId, ParameterType::INTEGER))->loadResult();
+
+			if (!$exists) {
+				throw new McpException(-32602, 'User ' . $itemId . ' not found.');
+			}
+
+			$this->requireCanActOnUser($actor, $itemId, 'core.edit', 'setting a custom field on another user');
+
+			return;
+		}
+
+		if ($context === 'com_contact.contact') {
+			$contact = $db->setQuery($db->getQuery(true)
+				->select($db->quoteName(['id', 'created_by']))
+				->from($db->quoteName('#__contact_details'))
+				->where($db->quoteName('id') . ' = :id')->bind(':id', $itemId, ParameterType::INTEGER))->loadObject();
+
+			if (!$contact) {
+				throw new McpException(-32602, 'Contact ' . $itemId . ' not found.');
+			}
+
+			$asset = 'com_contact.contact.' . $itemId;
+
+			if ($actor->authorise('core.edit', $asset)
+				|| ($actor->authorise('core.edit.own', $asset) && (int) $contact->created_by === (int) $actor->id)) {
+				return;
+			}
+
+			throw new McpException(-32002, 'Permission denied: you may not edit contact ' . $itemId
+				. '. That needs Joomla\'s Edit permission, or Edit Own on a contact you created.');
+		}
+
+		if (preg_match('/^(com_[a-z0-9_]+)\.categories$/', $context, $m)) {
+			$category = $db->setQuery($db->getQuery(true)
+				->select($db->quoteName(['id', 'created_user_id']))
+				->from($db->quoteName('#__categories'))
+				->where($db->quoteName('id') . ' = :id')->bind(':id', $itemId, ParameterType::INTEGER)
+				->where($db->quoteName('extension') . ' = :ext')->bind(':ext', $m[1]))->loadObject();
+
+			if (!$category) {
+				throw new McpException(-32602, 'Category ' . $itemId . ' not found in ' . $m[1] . '.');
+			}
+
+			// Categories are edited only in the admin, which needs Access
+			// Administration Interface on the component first.
+			$asset = $m[1] . '.category.' . $itemId;
+
+			if ($actor->authorise('core.manage', $m[1])
+				&& ($actor->authorise('core.edit', $asset)
+					|| ($actor->authorise('core.edit.own', $asset) && (int) $category->created_user_id === (int) $actor->id))) {
+				return;
+			}
+
+			throw new McpException(-32002, 'Permission denied: you may not edit category ' . $itemId
+				. '. That needs Joomla\'s Access Administration Interface permission on ' . $m[1]
+				. ' and Edit (or Edit Own on a category you created) on the category.');
+		}
+
+		// A context MCP for J cannot look up: only a Super User, who may edit anything.
+		if (!$actor->authorise('core.admin')) {
+			throw new McpException(-32002, 'Permission denied: custom field values in ' . $context
+				. ' can only be set by a Super User through MCP for J, because it cannot check who may edit those items.');
+		}
+	}
+
+	/**
+	 * Run the field's Filter (Text, Text Area, Editor) and check URL fields,
+	 * as the edit screen's form would.
+	 *
+	 * @param array<string, mixed> $field   The #__fields row.
+	 * @param list<string>         $values
+	 *
+	 * @return list<string>
+	 */
+	private function filterFieldValues(array $field, array $values): array
+	{
+		if ($values === []) {
+			return $values;
+		}
+
+		$type = (string) $field['type'];
+
+		if ($type === 'url') {
+			foreach ($values as $v) {
+				$problem = self::fieldValueUrlProblem($v);
+
+				if ($problem !== null) {
+					throw new McpException(-32602, 'Nothing was saved. The URL ' . $problem . '.');
+				}
+			}
+
+			return $values;
+		}
+
+		$plugin = PluginHelper::getPlugin('fields', $type);
+		$filter = self::fieldValueFilter(
+			$type,
+			(string) ($field['fieldparams'] ?? ''),
+			is_object($plugin) && isset($plugin->params) ? (string) $plugin->params : null
+		);
+
+		if ($filter === null) {
+			return $values;
+		}
+
+		// A one-field form with the field's filter, so Joomla's own form
+		// filtering runs exactly as on the edit screen.
+		$form = new Form('csmcpforj.fieldvalue');
+		$xml  = new \SimpleXMLElement('<form><field name="value" type="text"/></form>');
+		$xml->field['filter'] = $filter;
+		$form->load($xml);
+
+		$out = [];
+
+		foreach ($values as $v) {
+			$filtered = $form->filter(['value' => $v]);
+			$value    = is_array($filtered) ? ($filtered['value'] ?? '') : '';
+			$out[]    = is_scalar($value) ? (string) $value : '';
+		}
+
+		return $out;
 	}
 }

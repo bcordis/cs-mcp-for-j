@@ -31,6 +31,7 @@ $tests = [
 	'protected-options-test.php',
 	'logs-own-rows-test.php',
 	'activity-log-flood-test.php',
+	'field-value-safety-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);
