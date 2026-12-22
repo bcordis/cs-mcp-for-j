@@ -65,7 +65,12 @@ final class SetArticleSchemaTool extends AbstractTool
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		$itemId     = $this->requireItemOrArticleId($arguments);
-		$context    = (string) ($arguments['context'] ?? 'com_content.article');
+		// Lower case and trimmed: the database compares contexts without case or trailing spaces.
+		$context    = strtolower(trim((string) ($arguments['context'] ?? 'com_content.article')));
+
+		if (!preg_match('/^[a-z0-9_]+\.[a-z0-9_]+$/', $context)) {
+			return ToolResult::error('context must look like "com_content.article".');
+		}
 		$schemaType = (string) ($arguments['schema_type'] ?? '');
 
 		// The item's Schema tab is on its edit screen: same permission.

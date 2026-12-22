@@ -93,7 +93,8 @@ final class SetArticleCustomJsonldBulkTool extends AbstractTool
 				continue;
 			}
 			$itemId  = (int) ($update['item_id'] ?? $update['article_id'] ?? 0);
-			$context = (string) ($update['context'] ?? 'com_content.article');
+			// Lower case and trimmed, as the database compares contexts.
+			$context = strtolower(trim((string) ($update['context'] ?? 'com_content.article')));
 			$jsonld  = $update['jsonld'] ?? null;
 
 			if ($itemId <= 0) {

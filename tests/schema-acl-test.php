@@ -169,6 +169,13 @@ namespace {
 		check($checkAt < $writeAt, $name . ' checks permissions before writing');
 	}
 
+	// Contexts are lower-cased and trimmed before any check, as the database compares them.
+	$dir = dirname(__DIR__) . '/packages/plg_system_csmcpforj/src/Tools/SchemaOrg/';
+	foreach (['GetArticleSchemaTool', 'SetArticleSchemaTool', 'SetArticleCustomJsonldTool', 'ClearArticleSchemaTool'] as $t) {
+		check(str_contains((string) file_get_contents($dir . $t . '.php'), "strtolower(trim((string) (\$arguments['context']"), $t . ' normalises the context');
+	}
+	check(str_contains((string) file_get_contents($dir . 'SetArticleCustomJsonldBulkTool.php'), "strtolower(trim((string) (\$update['context']"), 'bulk tool normalises the context');
+
 	echo "schema-acl-test: $pass passed, $fail failed\n";
 	exit($fail === 0 ? 0 : 1);
 }
