@@ -140,7 +140,11 @@ final class ActivityLog
 	public static function redact(mixed $value, int $depth = 0): mixed
 	{
 		if (is_string($value)) {
-			$len = mb_strlen($value);
+			// Token-shaped text under any key: MCP for J's own tokens and Joomla
+			// API tokens (base64 of "sha256:<id>:<hmac>").
+			$value = (string) preg_replace('/\b(mcpj_(?:at|rt|selftest)_)[A-Za-z0-9]+/', '$1[redacted]', $value);
+			$value = (string) preg_replace('~c2hhMjU2O[A-Za-z0-9+/]{20,}={0,2}~', '[redacted]', $value);
+			$len   = mb_strlen($value);
 
 			return $len > 300 ? mb_substr($value, 0, 300) . '… (' . $len . ' chars)' : $value;
 		}
@@ -162,12 +166,33 @@ final class ActivityLog
 				break;
 			}
 
-			$out[$key] = is_string($key) && preg_match('/pass(word)?|secret|token|api[_-]?key|dlid|credential|private[_-]?key|download_url|download[_-]?key|extra[_-]?query/i', $key)
+			$out[$key] = (is_string($key) && self::isSecretKey($key)) || ($key === 'value' && self::namesSecret($value))
 				? '[redacted]'
 				: self::redact($item, $depth + 1);
 		}
 
 		return $out;
+	}
+
+	/** A key whose value is a credential (password, token, licence key, OAuth code, …). */
+	private static function isSecretKey(string $key): bool
+	{
+		return preg_match('/pass(word|wd|phrase)?|pwd|secret|token|api[_-]?key|dlid|credential|private[_-]?key|download_url|download[_-]?key|extra[_-]?query|licen[cs]e|(^|[_-])auth([_-]|$)|auth_?code|authori[sz]ation|bearer|cookie|session|salt|^otp|_otp|otep|^code$/i', $key) === 1;
+	}
+
+	/**
+	 * A name/value pair whose name is secret-looking, such as
+	 * {"name": "password", "value": "…"} or {"key": "api_key", "value": "…"}.
+	 */
+	private static function namesSecret(array $pair): bool
+	{
+		foreach (['name', 'key', 'field', 'param'] as $k) {
+			if (isset($pair[$k]) && is_string($pair[$k]) && self::isSecretKey($pair[$k])) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	public static function describeThrowable(\Throwable $e): array

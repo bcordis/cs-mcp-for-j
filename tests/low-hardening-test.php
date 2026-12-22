@@ -185,6 +185,27 @@ foreach (["'t.revoked') . ' = 0'", "'c.revoked') . ' = 0'", "'t.expires') . ' > 
 	check(str_contains($g, $needle), "hasLiveGrant checks $needle");
 }
 
+// Activity log: wider redaction of tool arguments.
+require_once $root . '/' . $admin . 'Log/ActivityLog.php';
+$log = \Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog::class;
+$r   = $log::redact([
+	'license' => 'ABC-123', 'licence_key' => 'x', 'code' => 'authcode', 'auth_code' => 'x', 'authorization' => 'Basic x',
+	'session_id' => 'x', 'passphrase' => 'x', 'smtp_pwd' => 'x', 'otp' => '123456',
+	'fields' => [['name' => 'password', 'value' => 'hunter2'], ['name' => 'colour', 'value' => 'blue'], ['key' => 'api_key', 'value' => 'k']],
+	'note' => 'use mcpj_at_0123456789abcdef please', 'text' => 'token c2hhMjU2OjQyOmFiY2RlZjAxMjM0NTY3ODlhYmNkZWY= end',
+	'title' => 'Hello', 'author' => 'Jane', 'created_by_alias' => 'J', 'postal_code' => 'V0N', 'footprint' => 'f', 'profile_key' => 'profile.city',
+]);
+foreach (['license', 'licence_key', 'code', 'auth_code', 'authorization', 'session_id', 'passphrase', 'smtp_pwd', 'otp'] as $k) {
+	check($r[$k] === '[redacted]', "log redacts $k");
+}
+check($r['fields'][0]['value'] === '[redacted]' && $r['fields'][2]['value'] === '[redacted]', 'log redacts secret name/value pairs');
+check($r['fields'][1]['value'] === 'blue', 'log keeps ordinary name/value pairs');
+check($r['note'] === 'use mcpj_at_[redacted] please', 'log masks MCP for J tokens in text');
+check($r['text'] === 'token [redacted] end', 'log masks Joomla API tokens in text');
+foreach (['title' => 'Hello', 'author' => 'Jane', 'created_by_alias' => 'J', 'postal_code' => 'V0N', 'footprint' => 'f', 'profile_key' => 'profile.city'] as $k => $v) {
+	check($r[$k] === $v, "log keeps $k");
+}
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
