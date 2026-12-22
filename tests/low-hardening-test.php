@@ -118,6 +118,30 @@ if (preg_match('/(private static function redactRequestSecrets\(mixed \$value\):
 	check(false, 'redactRequestSecrets found');
 }
 
+// ArgumentSecretGuard: keys and encoded forms of a session credential.
+require_once $root . '/' . $admin . 'MCP/Security/ArgumentSecretGuard.php';
+$guard  = \Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\ArgumentSecretGuard::class;
+$secret = 'c2hhMjU2OjQyOmFiY2RlZjAxMjM0NTY3ODk+/=x';
+$refuses = static function (array $args) use ($guard, $secret): bool {
+	try {
+		$guard::assertNoSecretsIn($args, [$secret]);
+	} catch (\RuntimeException $e) {
+		return true;
+	}
+
+	return false;
+};
+check($refuses(['a' => 'x' . $secret . 'y']), 'secret guard: plain value');
+check($refuses(['params' => [$secret => 'v']]), 'secret guard: array key');
+check($refuses(['u' => 'https://x.test/?t=' . rawurlencode($secret)]), 'secret guard: rawurlencoded');
+check($refuses(['u' => 'https://x.test/?t=' . urlencode($secret)]), 'secret guard: urlencoded');
+foreach (['', 'a', 'ab', 'abc'] as $lead) {
+	$b = base64_encode($lead . 'Authorization: Bearer ' . $secret . ' end');
+	check($refuses(['body' => $b]), 'secret guard: base64 with ' . strlen($lead) . ' lead bytes');
+	check($refuses(['body' => rtrim(strtr($b, '+/', '-_'), '=')]), 'secret guard: base64url with ' . strlen($lead) . ' lead bytes');
+}
+check(!$refuses(['a' => 'ordinary text', 'b' => ['k' => base64_encode('nothing secret here at all')]]), 'secret guard: ordinary arguments pass');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

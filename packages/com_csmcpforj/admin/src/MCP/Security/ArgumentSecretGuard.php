@@ -55,7 +55,41 @@ final class ArgumentSecretGuard
 			return;
 		}
 
-		self::walk($arguments, $secrets);
+		self::walk($arguments, self::withEncodings($secrets));
+	}
+
+	/**
+	 * Each secret as it is, URL-encoded, and base64-encoded (standard and
+	 * URL-safe alphabets, at each of the three byte alignments it can have
+	 * inside a longer encoded text). Only the encoded characters that come
+	 * from the secret alone are kept, so a match is the secret itself.
+	 *
+	 * @param string[] $secrets
+	 * @return string[]
+	 */
+	private static function withEncodings(array $secrets): array
+	{
+		$out = [];
+
+		foreach ($secrets as $secret) {
+			$out[] = $secret;
+			$out[] = rawurlencode($secret);
+			$out[] = urlencode($secret);
+
+			for ($lead = 0; $lead < 3; $lead++) {
+				$b64 = base64_encode(str_repeat("\0", $lead) . $secret);
+				// Drop the first group when it mixes in the lead bytes, and the
+				// last group, which depends on what follows the secret.
+				$core = substr($b64, $lead === 0 ? 0 : 4, -4);
+
+				if (strlen($core) >= 8) {
+					$out[] = $core;
+					$out[] = strtr($core, '+/', '-_');
+				}
+			}
+		}
+
+		return array_values(array_unique($out));
 	}
 
 	/**
@@ -86,7 +120,12 @@ final class ArgumentSecretGuard
 		}
 
 		if (is_array($value)) {
-			foreach ($value as $sub) {
+			foreach ($value as $key => $sub) {
+				// An object key can carry a token as well as a value can.
+				if (is_string($key)) {
+					self::walk($key, $secrets);
+				}
+
 				self::walk($sub, $secrets);
 			}
 		}
