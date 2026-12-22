@@ -85,6 +85,18 @@ check(str_contains($s, 'SafeFetch::publicAddresses('), 'install_extension: publi
 check(strpos($s, 'SafeFetch::publicAddresses(') < strpos($s, 'InstallerHelper::downloadPackage('), 'install_extension: host checked before download');
 check(str_contains(src($admin . 'Helper/SafeFetch.php'), '$ips  = self::publicAddresses($host);'), 'SafeFetch downloads use the same check');
 
+// get_user include_profile: other plugins' credentials are redacted.
+$s = src($tools . 'Users/GetUserTool.php');
+check(preg_match("/private const SECRET_PROFILE_KEY = '([^']+)';/", $s, $m) === 1, 'get_user has SECRET_PROFILE_KEY');
+$re = $m[1] ?? '/^$/';
+foreach (['joomlatoken.token', 'dpcalendar.private_token', 'foo.api_key', 'foo.apikey', 'foo.secret', 'foo.client_secret', 'foo.password', 'foo.passwd', 'foo.access_token', 'foo.refresh-token', 'foo.otp', 'foo.key'] as $k) {
+	check(preg_match($re, $k) === 1, "get_user redacts $k");
+}
+foreach (['joomlatoken.enabled', 'profile.address1', 'profile.aboutme', 'profile.website', 'foo.monkey', 'foo.keywords', 'profile.postal_code', 'foo.tokenized_name'] as $k) {
+	check(preg_match($re, $k) === 0, "get_user keeps $k");
+}
+check(str_contains($s, "\$key === 'joomlatoken.token' || preg_match(self::SECRET_PROFILE_KEY, \$key) === 1"), 'get_user applies SECRET_PROFILE_KEY');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

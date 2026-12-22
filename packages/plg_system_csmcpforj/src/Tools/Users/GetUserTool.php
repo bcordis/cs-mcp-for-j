@@ -17,6 +17,13 @@ use Joomla\CMS\User\User;
 
 final class GetUserTool extends AbstractTool
 {
+	/**
+	 * Profile keys whose value is a credential: the last part of the key (after
+	 * the plugin's prefix) names a token, secret, password, passphrase, seed or
+	 * key. Their values are never returned, only whether they are set.
+	 */
+	private const SECRET_PROFILE_KEY = '/(^|[._-])(api_?)?(private_?|access_?|auth_?|refresh_?|secret_?)?(token|secret|pass(word|wd|phrase)?|pwd|seed|otp|otep|key|apikey|hash)s?$/i';
+
 	use UsersAclTrait;
 	use UserProfileTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Fields\FieldValuesTrait;
@@ -36,7 +43,7 @@ final class GetUserTool extends AbstractTool
 			. 'Password hash, otpKey, otep, MFA options and activation tokens are NEVER returned. '
 			. 'Set include_profile=true to also return #__user_profiles rows (joomlatoken state, '
 			. 'profile plugin fields, vendor plugin fields, etc.); the raw joomlatoken.token secret '
-			. 'is redacted but its presence is reported.';
+			. 'and other plugins\' tokens, secrets, passwords and keys are redacted, but their presence is reported.';
 	}
 
 	public function getInputSchema(): array
@@ -158,10 +165,10 @@ final class GetUserTool extends AbstractTool
 	}
 
 	/**
-	 * Returns all #__user_profiles rows for the user, with the joomlatoken.token
-	 * secret redacted but its presence preserved as a boolean. Other vendor
-	 * plugin tokens (e.g. dpcalendar.private_token) are returned verbatim so
-	 * the caller can spot them — they have no MCP-auth significance.
+	 * Returns all #__user_profiles rows for the user. The joomlatoken.token
+	 * secret, and any other plugin's value whose key names a token, secret,
+	 * password or key (e.g. dpcalendar.private_token), is redacted, but its
+	 * presence is reported, so the caller can still spot it.
 	 *
 	 * @return array<string,mixed>
 	 */
@@ -179,7 +186,7 @@ final class GetUserTool extends AbstractTool
 			$key   = (string) $row['profile_key'];
 			$value = (string) $row['profile_value'];
 
-			if ($key === 'joomlatoken.token') {
+			if ($key === 'joomlatoken.token' || preg_match(self::SECRET_PROFILE_KEY, $key) === 1) {
 				$out[$key] = $value !== '' ? '[redacted; present]' : '';
 				continue;
 			}
