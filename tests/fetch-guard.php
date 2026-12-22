@@ -508,6 +508,22 @@ namespace {
 		$check('isLocal ' . $ip, $got === $want, var_export($got, true));
 	}
 
+	// A temp folder outside open_basedir (a path left from a move): no PHP
+	// warning may be printed (it would land in front of the JSON-RPC answer).
+	$warnings = [];
+	set_error_handler(static function (int $no, string $msg) use (&$warnings): bool {
+		if (error_reporting() & $no) {
+			$warnings[] = $msg;
+		}
+
+		return true;
+	});
+	ini_set('open_basedir', $tmp . PATH_SEPARATOR . dirname(__DIR__));
+	$app->cfg['tmp_path'] = dirname($tmp) . '/csmcpforj-outside-basedir';
+	[$isErr, $text] = $run(['path' => 'server-status']);
+	restore_error_handler();
+	$check('run: temp folder outside open_basedir, no warning', $warnings === [], implode(' | ', $warnings));
+
 	@unlink($tmp . '/csmcpforj-fetch-rendered-url.lock');
 	@rmdir($tmp);
 

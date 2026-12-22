@@ -186,6 +186,9 @@ namespace {
 	[$e, $t, $j] = $run(['path' => 'redir.php?to=/server-status', 'include_html' => false]);
 	$check('redirect to a server status page not followed', !$e && ($j['redirect']['followed'] ?? null) === false, $t);
 
+	[$e, $t, $j] = $run(['path' => 'redir.php?to=/cacti/graphs', 'include_html' => false]);
+	$check('redirect to a server tool name not followed, name given', !$e && ($j['redirect']['followed'] ?? null) === false && str_contains($j['redirect']['why'] ?? '', '"cacti"'), $t);
+
 	[$e, $t, $j] = $run(['path' => 'big.php']);
 	$check('1.5 MB cap', !$e && ($j['truncated'] ?? false) === true && ($j['bytes'] ?? 0) === 1500000, substr($t, 0, 200));
 

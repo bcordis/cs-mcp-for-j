@@ -243,9 +243,11 @@ final class FetchRenderedUrlTool extends AbstractTool
 						'why'      => !$onSite
 							? (!$plain
 								? 'Its address has spaces, backslashes or control characters.'
-								: ($this->sameSite($next, $target, true)
-									? 'It switches between http and https, which this tool follows only with a Live Site URL. ' . self::LIVE_SITE_HINT
-									: 'It leaves this site, and this tool only reads pages of this site.'))
+								: ($this->sameSite($next, $target, $this->liveSite() !== '', false)
+									? 'Its path starts with "' . $this->serverPageName($next, $target) . '", which is also the name of a server status page or server tool, and those are never fetched (they may answer requests from this server itself).'
+									: ($this->sameSite($next, $target, true, false)
+										? 'It switches between http and https, which this tool follows only with a Live Site URL. ' . self::LIVE_SITE_HINT
+										: 'It leaves this site, and this tool only reads pages of this site.')))
 							: (\count($redirects) >= self::MAX_REDIRECTS ? 'More than ' . self::MAX_REDIRECTS . ' redirects.' : 'Out of time.'),
 					];
 					break;
@@ -806,7 +808,11 @@ final class FetchRenderedUrlTool extends AbstractTool
 		foreach (array_unique(array_filter($dirs, static fn (string $d): bool => trim($d) !== '')) as $dir) {
 			$file = rtrim($dir, '/\\') . '/csmcpforj-fetch-rendered-url.lock';
 
-			if (!is_file($file) && !(is_dir($dir) && is_writable($dir))) {
+			// Silenced: a path left from a move may be outside open_basedir, and
+			// a warning printed here would land in front of the JSON-RPC answer.
+			// (Joomla's own cache cleaning removes group folders only, never this
+			// file in the cache folder itself.)
+			if (!@is_file($file) && !(@is_dir($dir) && @is_writable($dir))) {
 				continue;
 			}
 
