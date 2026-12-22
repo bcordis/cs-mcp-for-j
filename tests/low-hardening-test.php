@@ -162,7 +162,7 @@ $s = src($admin . 'Controller/SupportController.php');
 check(str_contains($s, "htmlspecialchars((string) \$e->getMessage(), ENT_QUOTES, 'UTF-8')"), 'support: mailer exception escaped');
 $s = src($admin . 'Controller/CatalogController.php');
 check(substr_count($s, "htmlspecialchars((string) \$row['element'], ENT_QUOTES, 'UTF-8')") === 3, 'catalog: element escaped in toggle + uninstall messages');
-check(!preg_match('/(setMessage|enqueueMessage)\([^;]*(?<!\(string\) )\$e->getMessage\(\)/', implode('', array_map('src', [$admin . 'Controller/DashboardController.php', $admin . 'Controller/SupportController.php', $admin . 'Controller/CatalogController.php']))), 'no raw exception text in setMessage');
+check(!preg_match('/(setMessage|enqueueMessage)\([^;]*(?<!htmlspecialchars\(\(string\) )(?<!scrub\()\$e->getMessage\(\)/', implode('', array_map('src', [$admin . 'Controller/DashboardController.php', $admin . 'Controller/SupportController.php', $admin . 'Controller/CatalogController.php']))), 'no raw exception text in setMessage');
 
 // JSON-RPC batches: at most MAX_BATCH messages, empty batches refused.
 $s = src($admin . 'MCP/Server.php');
@@ -243,7 +243,7 @@ $s = src($admin . 'MCP/AbstractTool.php');
 $f = substr($s, (int) strpos($s, 'protected function csmcpApplyFormTextFilters('), 2400);
 check(str_contains($f, 'ComponentHelper::filterText($value)'), 'form filter: fallback is filterText');
 check(str_contains($f, "['password', 'password1', 'password2']"), 'form filter: fallback leaves passwords alone');
-check(str_contains($f, 'ActivityLog::isSecretKey($key)') && str_contains($f, '$data[$key] = $walk($value);'), 'form filter: fallback skips secret-named keys at any depth');
+check(str_contains($f, '(password[12]?|passwd|pwd|secret|client_secret|api_?key|private_?key|token|access_?token|refresh_?token|dlid|download_?key)$/i') && str_contains($f, '$data[$key] = $walk($value);'), 'form filter: fallback skips secret-named keys at any depth');
 check($log::isSecretKey('smtp_pass') && $log::isSecretKey('api_key') && !$log::isSecretKey('introtext'), 'isSecretKey is public and sane');
 check(substr_count($f, 'return $noForm($data);') === 4, 'form filter: all four no-form exits use the fallback');
 check(!preg_match('/\n\t\t\treturn \$data;\n\t\t\}(?!;)/', substr($f, 0, (int) strpos($f, 'FormDataFilter::decodeJsonGroups'))), 'form filter: no unfiltered early return');
@@ -317,7 +317,7 @@ check(str_contains($s, "\$db->quoteName('package_id') . ' = ' . (int) \$row['ext
 // update_template_style: changing the default style needs Edit State, as Joomla's form.
 $s = src($tools . 'Templates/UpdateTemplateStyleTool.php');
 $h = substr($s, (int) strpos($s, "if (array_key_exists('home', \$arguments)) {"), 400);
-check(before($h, "requireCoreAction(\$actor, 'core.edit.state', 'com_templates'", 'validateHome('), 'update_template_style: home needs Edit State');
+check(before($h, 'validateHome(', "requireCoreAction(\$actor, 'core.edit.state', 'com_templates'") && before($h, "if (\$home !== (string) \$row['home']) {", "requireCoreAction(\$actor, 'core.edit.state'"), 'update_template_style: a changed home needs Edit State');
 
 // Uninstall: a package's plugins also come from its manifest's file list.
 $s = src($tools . 'Extensions/UninstallTrait.php');
@@ -339,6 +339,18 @@ check(before(substr($s, (int) strpos($s, 'private static function requestOAuthCl
 // Scheduled tasks: the type's options are filtered once (stCheckParams), not twice.
 $s = src($tools . 'ScheduledTasks/SaveScheduledTaskTrait.php');
 check(before($s, "unset(\$data['params']);", 'csmcpApplyFormTextFilters($model, $data') && before($s, 'csmcpApplyFormTextFilters($model, $data', "\$data['params'] = \$params;"), 'scheduled task: params skip the second filter pass');
+
+// Review follow-ups: mixed-case percent escapes; narrow no-form skip list.
+$mixed = rawurlencode($secret);
+$n = 0;
+$mixed = (string) preg_replace_callback('/%[0-9A-F]{2}/', static function ($m) use (&$n) { return ($n++ % 2) ? strtolower($m[0]) : $m[0]; }, $mixed);
+check($refuses(['u' => 'x=' . $mixed]), 'secret guard: mixed-case percent escapes');
+if (preg_match("~preg_match\\('(/\\(\\^\\|\\[\\._-\\]\\)\\(password[^']+)', \\\$key\\) === 1~",src($admin . 'MCP/AbstractTool.php'), $mm) === 1) {
+	check(preg_match($mm[1], 'smtp_password') === 1 && preg_match($mm[1], 'api_key') === 1, 'no-form skip: secrets kept as sent');
+	check(preg_match($mm[1], 'cookie_notice_text') === 0 && preg_match($mm[1], 'license_text') === 0 && preg_match($mm[1], 'session_title') === 0, 'no-form skip: ordinary text still filtered');
+} else {
+	check(false, 'no-form skip regex found');
+}
 
 // @sections
 
