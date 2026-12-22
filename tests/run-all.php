@@ -22,6 +22,7 @@ $tests = [
 	'restricted-timer-test.php',
 	'api-save-guard-test.php',
 	'oauth-diagnostics-test.php',
+	'mcp-endpoint-path-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

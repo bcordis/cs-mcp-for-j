@@ -21,6 +21,7 @@ use Cybersalt\Component\Csmcpforj\Administrator\MCP\ApiSaveGuard;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\Event\RegisterToolsEvent;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\RestrictedTimer;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\MediaUploadLink;
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\McpEndpointPath;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolRegistry;
 use Cybersalt\Plugin\System\Csmcpforj\Helper\RestrictedSwitchWatch;
@@ -617,7 +618,11 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
-		if ($uri === '' || strpos($uri, '/api/index.php/v1/mcp') === false) {
+		// Only MCP for J's own endpoint: the request path must be exactly the
+		// endpoint path (McpEndpointPath). The query string never counts, so no
+		// other API address gets the handling below.
+		if (!$app->isClient('api') || $uri === '' || !class_exists(McpEndpointPath::class)
+			|| !McpEndpointPath::matches($uri, \Joomla\CMS\Uri\Uri::root(true))) {
 			return;
 		}
 

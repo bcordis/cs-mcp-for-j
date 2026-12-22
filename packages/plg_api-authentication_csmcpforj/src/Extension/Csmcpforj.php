@@ -11,11 +11,13 @@ namespace Cybersalt\Plugin\ApiAuthentication\Csmcpforj\Extension;
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\McpEndpointPath;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Joomla\CMS\Authentication\Authentication;
 use Joomla\CMS\Event\User\AuthenticationEvent;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Plugin\CMSPlugin;
+use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Event\SubscriberInterface;
 
@@ -33,6 +35,12 @@ use Joomla\Event\SubscriberInterface;
  * only on the MCP route: the token's audience is this site's MCP endpoint and
  * nothing else (RFC 8707). Any other credential is left alone for Joomla's
  * own token plugin.
+ *
+ * "The MCP route" means both: Joomla's API router chose MCP for J's MCP
+ * controller for this request (sign-in runs after routing), and the request
+ * path is exactly the endpoint path. Text anywhere else in the address (the
+ * query string, say) never counts, so the token is never accepted for any
+ * other part of Joomla's API.
  */
 final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 {
@@ -45,13 +53,19 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 	{
 		$app = $this->getApplication();
 
-		if ($app === null || !$app->isClient('api') || !class_exists(OAuthServer::class)) {
+		if ($app === null || !$app->isClient('api') || !class_exists(OAuthServer::class) || !class_exists(McpEndpointPath::class)) {
 			return;
 		}
 
-		$server = $app->getInput()->server;
+		$input  = $app->getInput();
+		$server = $input->server;
 
-		if (strpos((string) $server->get('REQUEST_URI', '', 'string'), '/api/index.php/v1/mcp') === false) {
+		// Set by Joomla's API router from the matched route (plg_webservices_csmcpforj).
+		if ($input->getCmd('option') !== 'com_csmcpforj' || $input->getCmd('controller') !== 'mcp' || $input->getCmd('task') !== 'handle') {
+			return;
+		}
+
+		if (!McpEndpointPath::matches((string) $server->get('REQUEST_URI', '', 'string'), Uri::root(true))) {
 			return;
 		}
 
