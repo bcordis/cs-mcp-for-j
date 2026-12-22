@@ -11,6 +11,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\MCP;
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\FormDataFilter;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Extension\ComponentInterface;
@@ -666,34 +667,36 @@ abstract class AbstractTool implements ToolInterface
 		}
 	}
 
-	/** Form filters that guard HTML and links, lower-case, without a leading backslash. */
-	private const FORM_TEXT_FILTERS = [
-		'joomla\\cms\\component\\componenthelper::filtertext',
-		'jcomponenthelper::filtertext',
-		'componenthelper::filtertext',
-		'safehtml',
-		'url',
-	];
-
 	/**
-	 * Run the HTML and link filters the item's admin form would run
-	 * (filter="safehtml", "url", or ComponentHelper::filterText, which applies
-	 * the user's Text Filters from Global Configuration). Joomla's controllers
+	 * Run the filters the item's admin form would run. Joomla's controllers
 	 * run them in validate(); a tool that calls the model's save() itself
 	 * would skip them (2.17.0 security review).
 	 *
-	 * Only these filters, and only on keys the caller sent: the others
-	 * (user_utc, unset, int) would change what the tools' arguments mean.
-	 * A model without a form keeps the data as it is.
+	 *  - filter="safehtml", "url" or ComponentHelper::filterText (which
+	 *    applies the user's Text Filters from Global Configuration), and
+	 *    subform fields: the form's own filter;
+	 *  - fields with no filter attribute: Joomla's default clean, which strips
+	 *    HTML, as FormField::filter() does for every user, Super Users too;
+	 *  - links in url fields: javascript:, vbscript: and data: are refused,
+	 *    as Joomla's url rule would.
+	 *
+	 * Only on keys the caller sent. The other filters (user_utc, unset, int)
+	 * would change what the tools' arguments mean, so they don't run. Option
+	 * groups sent as JSON text are decoded for the walk and put back as JSON.
+	 * $formContext adds stored values the model needs to pick the right form
+	 * (a module's module and client_id, a menu item's type and link); they
+	 * are not filtered or returned. A model without a form keeps the data.
+	 *
+	 * @throws McpException when a url field holds a link that runs script
 	 */
-	protected function csmcpApplyFormTextFilters(object $model, array $data): array
+	protected function csmcpApplyFormTextFilters(object $model, array $data, array $formContext = []): array
 	{
 		if (!method_exists($model, 'getForm')) {
 			return $data;
 		}
 
 		try {
-			$form = $model->getForm($data, false);
+			$form = $model->getForm(array_merge($data, $formContext), false);
 		} catch (Throwable) {
 			return $data;
 		}
@@ -702,64 +705,54 @@ abstract class AbstractTool implements ToolInterface
 			return $data;
 		}
 
-		$paths  = [];
-		$subset = [];
+		$xml = $form->getXml();
 
-		foreach ($form->getXml()->xpath('//field[@name][@filter]') ?: [] as $field) {
-			if (!in_array(strtolower(ltrim((string) $field['filter'], '\\')), self::FORM_TEXT_FILTERS, true)) {
-				continue;
-			}
-
-			$path   = array_map('strval', $field->xpath('ancestor::fields[@name]/@name') ?: []);
-			$path[] = (string) $field['name'];
-			$value  = $data;
-
-			foreach ($path as $step) {
-				if (!is_array($value) || !array_key_exists($step, $value)) {
-					continue 2;
-				}
-
-				$value = $value[$step];
-			}
-
-			if (!is_string($value)) {
-				continue;
-			}
-
-			$paths[] = $path;
-			$cursor  = &$subset;
-
-			foreach ($path as $step) {
-				$cursor = &$cursor[$step];
-			}
-
-			$cursor = $value;
-			unset($cursor);
-		}
-
-		if ($paths === []) {
+		if (!$xml instanceof \SimpleXMLElement) {
 			return $data;
 		}
 
-		$filtered = $form->filter($subset);
+		[$work, $originals] = FormDataFilter::decodeJsonGroups($xml, $data);
+		$plan               = FormDataFilter::plan($xml, $work);
 
-		foreach ($paths as $path) {
-			$value = $filtered;
+		if ($plan['form'] !== []) {
+			$subset = [];
 
-			foreach ($path as $step) {
-				$value = is_array($value) ? ($value[$step] ?? '') : '';
+			foreach ($plan['form'] as $path) {
+				$subset = FormDataFilter::set($subset, $path, FormDataFilter::get($work, $path));
 			}
 
-			$cursor = &$data;
+			$filtered = $form->filter($subset);
+			$filtered = is_array($filtered) ? $filtered : [];
 
-			foreach ($path as $step) {
-				$cursor = &$cursor[$step];
+			foreach ($plan['form'] as $path) {
+				$value = FormDataFilter::get($filtered, $path);
+
+				if (!is_array($value)) {
+					$value = is_scalar($value) ? (string) $value : '';
+				}
+
+				$work = FormDataFilter::set($work, $path, $value);
 			}
-
-			$cursor = is_scalar($value) ? (string) $value : '';
-			unset($cursor);
 		}
 
-		return $data;
+		if ($plan['clean'] !== []) {
+			$filter = \Joomla\CMS\Filter\InputFilter::getInstance();
+			$clean  = static fn (string $value): mixed => $filter->clean($value, '');
+
+			foreach ($plan['clean'] as $path) {
+				$work = FormDataFilter::set($work, $path, FormDataFilter::cleanStrings(FormDataFilter::get($work, $path), $clean));
+			}
+		}
+
+		foreach ($plan['url'] as $path) {
+			$value = FormDataFilter::get($work, $path);
+
+			if (is_string($value) && FormDataFilter::unsafeUrlScheme($value)) {
+				throw new McpException(-32602, 'Nothing was saved. ' . implode('.', $path)
+					. ' must be a web address: javascript:, vbscript: and data: links are not allowed.');
+			}
+		}
+
+		return FormDataFilter::encodeJsonGroups($work, $originals);
 	}
 }

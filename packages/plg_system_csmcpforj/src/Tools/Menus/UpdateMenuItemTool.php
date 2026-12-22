@@ -367,7 +367,20 @@ final class UpdateMenuItemTool extends AbstractTool
 			$data['associations'] = array_filter($data['associations'], static fn ($v): bool => (int) $v !== $id);
 		}
 
-		if (!$model->save($this->csmcpApplyFormTextFilters($model, $data))) {
+		/*
+		 * ItemModel::getForm() picks the form (site or administrator, and the
+		 * fields of the item's type and component view) from the model's
+		 * client_id and the data's type and link. type is not updatable here,
+		 * so pass the stored one, and the link being saved, for the filters
+		 * (not into the save).
+		 */
+		$model->setState('item.client_id', (int) $existing->client_id);
+		$formContext = [
+			'type' => (string) $existing->type,
+			'link' => (string) ($data['link'] ?? $existing->link),
+		];
+
+		if (!$model->save($this->csmcpApplyFormTextFilters($model, $data, $formContext))) {
 			return ToolResult::error('com_menus rejected the update: ' . $model->getError());
 		}
 

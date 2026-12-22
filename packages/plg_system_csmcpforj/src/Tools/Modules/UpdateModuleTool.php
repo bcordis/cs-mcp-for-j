@@ -142,7 +142,12 @@ final class UpdateModuleTool extends AbstractTool
 			$data['associations'] = $associations;
 		}
 
-		if (!$model->save($this->csmcpApplyFormTextFilters($model, $data))) {
+		// ModuleModel::getForm() picks the form, and the module's own option
+		// fields, from module and client_id. Neither is updatable here, so
+		// pass the stored ones for the filters (not into the save).
+		$formContext = ['module' => (string) $existing->module, 'client_id' => (int) $existing->client_id];
+
+		if (!$model->save($this->csmcpApplyFormTextFilters($model, $data, $formContext))) {
 			return ToolResult::error('com_modules rejected the update: ' . $model->getError());
 		}
 		return ToolResult::json(['ok' => true, 'id' => $id]);
