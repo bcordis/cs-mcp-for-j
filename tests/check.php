@@ -201,7 +201,12 @@ foreach ($files('/\.ini$/i') as $enFile) {
         foreach (array_diff_key($english, $strings) as $key => $value) $fail($file, $key . ' is missing');
         foreach (array_diff_key($strings, $english) as $key => $value) {
             // A language may have more plural forms than English (Russian has ..._MANY)
-            if (!preg_match('/_(0|1|2|3|4|ONE|TWO|FEW|MANY|OTHER|MORE)$/', $key)) $fail($file, $key . ' is not in English');
+            if (!preg_match('/^(.+)_(0|1|2|3|4|ONE|TWO|FEW|MANY|OTHER|MORE)$/', $key, $plural)) {
+                $fail($file, $key . ' is not in English');
+            } elseif (isset($english[$plural[1]]) && $marks($value) !== $marks($english[$plural[1]])) {
+                // ..._FEW is a form of the English base key: same placeholders
+                $fail($file, $key . ' has placeholders "' . $marks($value) . '", English ' . $plural[1] . ' has "' . $marks($english[$plural[1]]) . '"');
+            }
         }
         foreach (array_intersect_key($strings, $english) as $key => $value) {
             if ($marks($value) !== $marks($english[$key])) $fail($file, $key . ' has placeholders "' . $marks($value) . '", English has "' . $marks($english[$key]) . '"');

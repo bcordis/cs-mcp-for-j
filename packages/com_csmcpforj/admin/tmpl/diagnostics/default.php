@@ -14,6 +14,7 @@
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\ConnectionDiagnostics;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
@@ -52,7 +53,7 @@ $status = [
 	<?php foreach ($this->findings as $finding) : ?>
 		<div class="alert <?php echo $alerts[$finding['level']] ?? 'alert-info'; ?>" role="status">
 			<?php // Language strings may hold markup (links, <code>); the arguments are escaped. ?>
-			<?php echo Text::sprintf('COM_CSMCPFORJ_DIAG_FINDING_' . $finding['key'], ...array_map($e, $finding['args'])); ?>
+			<?php echo ConnectionDiagnostics::findingText($finding['key'], array_map($e, $finding['args']), $finding['count'] ?? null); ?>
 		</div>
 	<?php endforeach; ?>
 
@@ -65,11 +66,11 @@ $status = [
 					<tr><th scope="row"><?php echo Text::_('COM_CSMCPFORJ_DIAG_MCP_URL'); ?></th><td><code><?php echo $e($s['mcp_url']); ?></code></td></tr>
 					<tr><th scope="row"><?php echo Text::_('COM_CSMCPFORJ_DIAG_VERSIONS'); ?></th><td>MCP for J <?php echo $e($v['mcp_for_j']); ?> · Joomla <?php echo $e($v['joomla']); ?> · PHP <?php echo $e($v['php']); ?> (<?php echo $e($v['php_sapi']); ?>)</td></tr>
 					<tr><th scope="row"><?php echo Text::_('COM_CSMCPFORJ_DIAG_SERVER'); ?></th><td><?php echo $e($v['server'] !== '' ? $v['server'] : '–'); ?> · <?php echo $e($v['database']); ?></td></tr>
-					<tr><th scope="row"><?php echo Text::_('COM_CSMCPFORJ_DIAG_OAUTH'); ?></th><td><?php echo $yesNo($s['oauth_enabled']); ?> · <?php echo Text::sprintf('COM_CSMCPFORJ_DIAG_LIFETIMES', (int) $s['access_ttl'], (int) $s['refresh_days']); ?></td></tr>
+					<tr><th scope="row"><?php echo Text::_('COM_CSMCPFORJ_DIAG_OAUTH'); ?></th><td><?php echo $yesNo($s['oauth_enabled']); ?> · <?php echo Text::sprintf('COM_CSMCPFORJ_DIAG_LIFETIMES', Text::plural('COM_CSMCPFORJ_DIAG_LIFETIME_ACCESS', (int) $s['access_ttl']), Text::plural('COM_CSMCPFORJ_DIAG_LIFETIME_REFRESH', (int) $s['refresh_days'])); ?></td></tr>
 					<tr><th scope="row"><?php echo Text::_('COM_CSMCPFORJ_DIAG_LOG_LEVEL'); ?></th><td><?php echo Text::_('COM_CSMCPFORJ_CONFIG_LOG_LEVEL_' . strtoupper($s['log_level'])); ?></td></tr>
 					<tr><th scope="row"><?php echo Text::_('COM_CSMCPFORJ_DIAG_LIVE_SITE'); ?></th><td><?php echo $yesNo($s['live_site']); ?></td></tr>
 					<tr><th scope="row"><?php echo Text::_('COM_CSMCPFORJ_DIAG_HTACCESS'); ?></th><td><?php echo $f['htaccess']['exists'] ? Text::sprintf('COM_CSMCPFORJ_DIAG_HTACCESS_RULE', $yesNo($f['htaccess']['auth_rule'])) : Text::_('COM_CSMCPFORJ_DIAG_HTACCESS_NONE'); ?></td></tr>
-					<tr><th scope="row"><?php echo Text::_('COM_CSMCPFORJ_DIAG_CLOCK'); ?></th><td><?php echo $f['clock_skew_s'] === null ? '–' : Text::sprintf('COM_CSMCPFORJ_DIAG_CLOCK_VALUE', (int) $f['clock_skew_s']); ?></td></tr>
+					<tr><th scope="row"><?php echo Text::_('COM_CSMCPFORJ_DIAG_CLOCK'); ?></th><td><?php echo $f['clock_skew_s'] === null ? '–' : Text::plural('COM_CSMCPFORJ_DIAG_CLOCK_VALUE', abs((int) $f['clock_skew_s'])); ?></td></tr>
 					<tr>
 						<th scope="row"><?php echo Text::_('COM_CSMCPFORJ_CHECK_AUTH_HEADER'); ?></th>
 						<td>
@@ -86,7 +87,7 @@ $status = [
 		</div>
 
 		<div class="col-lg-6">
-			<h2 class="h4"><?php echo Text::sprintf('COM_CSMCPFORJ_DIAG_COUNTS', \Cybersalt\Component\Csmcpforj\Administrator\Helper\ConnectionDiagnostics::DAYS); ?></h2>
+			<h2 class="h4"><?php echo Text::plural('COM_CSMCPFORJ_DIAG_COUNTS', ConnectionDiagnostics::DAYS); ?></h2>
 			<?php if ($f['counts'] === []) : ?>
 				<p class="text-body-secondary"><?php echo Text::_('COM_CSMCPFORJ_DIAG_NO_LOG'); ?></p>
 			<?php else : ?>

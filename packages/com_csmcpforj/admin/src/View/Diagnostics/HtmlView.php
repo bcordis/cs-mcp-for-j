@@ -60,7 +60,7 @@ final class HtmlView extends BaseHtmlView
 		$this->report   = ConnectionDiagnostics::report(
 			$this->facts,
 			$this->findings,
-			static fn (string $key, array $args): string => Text::sprintf('COM_CSMCPFORJ_DIAG_FINDING_' . $key, ...$args)
+			[ConnectionDiagnostics::class, 'findingText']
 		);
 
 		$this->addToolbar();

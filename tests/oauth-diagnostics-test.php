@@ -233,6 +233,40 @@ $check('grantRefreshToken: every retry re-checked after its pair is written', st
 $check('plugin: refused access tokens are logged with their user', str_contains($plug, "'user_id' => OAuthServer::rejectionUserId(\$bearer)"));
 $check('mask: short names', D::maskName('ab') === 'a***' && D::maskName('') === '?' && D::maskName('x') === 'x***');
 
+// --- Plural forms (seconds / days) -------------------------------------------
+// Each language pack's localise.php getPluralSuffixes() (official Joomla 5 packs).
+$suffixRules = [
+	'en-GB' => static fn (int $n): array => $n === 0 ? ['0'] : ($n === 1 ? ['ONE', '1'] : ['OTHER', 'MORE']),
+	'cs-CZ' => static fn (int $n): array => $n === 0 ? ['0'] : ($n === 1 ? ['ONE', '1'] : ($n >= 2 && $n <= 4 ? ['FEW'] : ['OTHER', 'MORE'])),
+	'pl-PL' => static fn (int $n): array => $n === 0 ? ['0'] : ($n === 1 ? ['ONE', '1'] : ($n % 10 >= 2 && $n % 10 <= 4 && ($n % 100 < 10 || $n % 100 >= 20) ? ['FEW'] : ['OTHER', 'MORE'])),
+	'ru-RU' => static fn (int $n): array => $n === 0 ? ['0'] : [($n % 10 === 1 && $n % 100 !== 11 ? '1' : ($n % 10 >= 2 && $n % 10 <= 4 && ($n % 100 < 10 || $n % 100 >= 20) ? '2' : 'MORE'))],
+];
+$langDir = dirname(__DIR__) . '/packages/com_csmcpforj/admin/language';
+$pick    = static function (string $tag, string $key, int $n) use ($suffixRules, $langDir): string {
+	static $ini = [];
+	$ini[$tag] ??= parse_ini_file($langDir . '/' . $tag . '/com_csmcpforj.ini', false, INI_SCANNER_RAW);
+	$k = D::pluralKey('COM_CSMCPFORJ_DIAG_' . $key, $n, $suffixRules[$tag]($n), static fn (string $x): bool => isset($ini[$tag][$x]));
+
+	return sprintf($ini[$tag][$k], $n);
+};
+$check('pluralKey: KEY_<n> first for n != 1, then suffixes, else KEY', D::pluralKey('K', 12, ['OTHER', 'MORE'], static fn ($k) => in_array($k, ['K_12', 'K_MORE'], true)) === 'K_12'
+	&& D::pluralKey('K', 1, ['ONE', '1'], static fn ($k) => $k === 'K_1') === 'K_1'
+	&& D::pluralKey('K', 5, ['OTHER', 'MORE'], static fn ($k) => false) === 'K');
+$check('plural en-GB: 1 second / 60 seconds', $pick('en-GB', 'CLOCK_VALUE', 1) === '1 second apart' && $pick('en-GB', 'CLOCK_VALUE', 60) === '60 seconds apart');
+$check('plural cs-CZ: sekundu / sekundy / sekund', str_ends_with($pick('cs-CZ', 'LIFETIME_ACCESS', 1), '1 sekundu') && str_ends_with($pick('cs-CZ', 'LIFETIME_ACCESS', 3), '3 sekundy') && str_ends_with($pick('cs-CZ', 'LIFETIME_ACCESS', 22), '22 sekund'));
+$check('plural pl-PL: dzień / dni, sekundę / sekundy / sekund', str_ends_with($pick('pl-PL', 'LIFETIME_REFRESH', 1), '1 dzień') && str_ends_with($pick('pl-PL', 'LIFETIME_REFRESH', 30), '30 dni')
+	&& str_ends_with($pick('pl-PL', 'LIFETIME_ACCESS', 22), '22 sekundy') && str_ends_with($pick('pl-PL', 'LIFETIME_ACCESS', 12), '12 sekund'));
+$check('plural ru-RU: 21 секунду / 3 секунды / 11 секунд, 1 день / 2 дня / 30 дней', str_ends_with($pick('ru-RU', 'LIFETIME_ACCESS', 21), '21 секунду') && str_ends_with($pick('ru-RU', 'LIFETIME_ACCESS', 3), '3 секунды')
+	&& str_ends_with($pick('ru-RU', 'LIFETIME_ACCESS', 11), '11 секунд') && str_ends_with($pick('ru-RU', 'LIFETIME_REFRESH', 1), '1 день')
+	&& str_ends_with($pick('ru-RU', 'LIFETIME_REFRESH', 2), '2 дня') && str_ends_with($pick('ru-RU', 'LIFETIME_REFRESH', 30), '30 дней'));
+$f = $base;
+$f['counts']['refresh_reuse']   = 3;
+$f['counts']['refresh_expired'] = 1;
+$f['clock_skew_s']              = -400;
+$byKey = array_column(D::findings($f), null, 'key');
+$check('findings: plural count is the seconds/days argument; clock skew unsigned', ($byKey['REFRESH_REUSE']['count'] ?? null) === 1 && ($byKey['REFRESH_EXPIRED']['count'] ?? null) === 1
+	&& ($byKey['CLOCK']['count'] ?? null) === 0 && $byKey['CLOCK']['args'] === [400] && !isset($byKey['HEADER_NOT_RUN']['count']));
+
 echo "oauth-diagnostics: $pass passed, $fail failed\n";
 
 exit($fail === 0 ? 0 : 1);

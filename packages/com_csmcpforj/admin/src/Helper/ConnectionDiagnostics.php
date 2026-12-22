@@ -16,6 +16,7 @@ use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\RefreshRetry;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
 use Joomla\Database\ParameterType;
 
@@ -368,9 +369,10 @@ final class ConnectionDiagnostics
 	/**
 	 * Plain-language findings, most serious first.
 	 *
-	 * @return array<int, array{level: string, key: string, args: array<int, string|int>}>
+	 * @return array<int, array{level: string, key: string, args: array<int, string|int>, count?: int}>
 	 *         level: danger, warning, info or ok; key: a language key suffix
-	 *         (COM_CSMCPFORJ_DIAG_FINDING_<key>); args: its sprintf arguments.
+	 *         (COM_CSMCPFORJ_DIAG_FINDING_<key>); args: its sprintf arguments;
+	 *         count: which argument picks the plural form (see findingText()).
 	 */
 	public static function findings(array $facts): array
 	{
@@ -378,8 +380,8 @@ final class ConnectionDiagnostics
 		$c      = $facts['counts'] ?? [];
 		$n      = static fn (string $k): int => (int) ($c[$k] ?? 0);
 		$out    = [];
-		$add    = static function (string $level, string $key, array $args = []) use (&$out): void {
-			$out[] = ['level' => $level, 'key' => $key, 'args' => $args];
+		$add    = static function (string $level, string $key, array $args = [], ?int $count = null) use (&$out): void {
+			$out[] = ['level' => $level, 'key' => $key, 'args' => $args] + ($count === null ? [] : ['count' => $count]);
 		};
 		$header = $facts['header_check']['verdict'] ?? null;
 
@@ -399,7 +401,7 @@ final class ConnectionDiagnostics
 		}
 
 		if ($n('refresh_reuse') > 0) {
-			$add('warning', 'REFRESH_REUSE', [$n('refresh_reuse'), RefreshRetry::GRACE_SECONDS]);
+			$add('warning', 'REFRESH_REUSE', [$n('refresh_reuse'), RefreshRetry::GRACE_SECONDS], 1);
 		}
 
 		if ($n('token_address') > 0) {
@@ -422,7 +424,7 @@ final class ConnectionDiagnostics
 		$skew = $facts['clock_skew_s'] ?? null;
 
 		if ($skew !== null && abs((int) $skew) > self::CLOCK_WARN_SECONDS) {
-			$add('warning', 'CLOCK', [(int) $skew]);
+			$add('warning', 'CLOCK', [abs((int) $skew)], 0);
 		}
 
 		if ($n('server_errors') > 0) {
@@ -446,7 +448,7 @@ final class ConnectionDiagnostics
 		}
 
 		if ($n('refresh_expired') > 0) {
-			$add('info', 'REFRESH_EXPIRED', [$n('refresh_expired'), (int) ($s['refresh_days'] ?? 30)]);
+			$add('info', 'REFRESH_EXPIRED', [$n('refresh_expired'), (int) ($s['refresh_days'] ?? 30)], 1);
 		}
 
 		if ($n('refresh_user') + $n('password_revoked') > 0) {
@@ -485,6 +487,42 @@ final class ConnectionDiagnostics
 		return $out;
 	}
 
+	/**
+	 * The key Text::plural() would pick for $n: KEY_<n> (not for 1), then each
+	 * of the language's plural suffixes (its localise.php getPluralSuffixes(),
+	 * e.g. ONE/1, FEW, OTHER/MORE; Russian 1/2/MORE), else KEY itself. Same
+	 * order as Joomla 5's Text::plural(), which can only count its first
+	 * argument; findings may count another one.
+	 */
+	public static function pluralKey(string $key, int $n, array $suffixes, callable $hasKey): string
+	{
+		if ($n != 1) {
+			array_unshift($suffixes, $n);
+		}
+
+		foreach ($suffixes as $suffix) {
+			if ($hasKey($key . '_' . $suffix)) {
+				return $key . '_' . $suffix;
+			}
+		}
+
+		return $key;
+	}
+
+	/** Text::sprintf() for a finding, in the plural form its count argument needs. */
+	public static function findingText(string $key, array $args, ?int $count = null): string
+	{
+		$key = 'COM_CSMCPFORJ_DIAG_FINDING_' . $key;
+
+		if ($count !== null && isset($args[$count])) {
+			$lang = Factory::getLanguage();
+			$n    = abs((int) $args[$count]);
+			$key  = self::pluralKey($key, $n, $lang->getPluralSuffixes($n), [$lang, 'hasKey']);
+		}
+
+		return Text::sprintf($key, ...$args);
+	}
+
 	/** "jo***" for "jonathan": enough to tell accounts apart in a report sent to someone else. */
 	public static function maskName(string $name): string
 	{
@@ -499,11 +537,11 @@ final class ConnectionDiagnostics
 
 	/**
 	 * The plain-text report for support. $text renders a finding (the page
-	 * passes Text::sprintf); the default prints the key and its arguments.
+	 * passes findingText()); the default prints the key and its arguments.
 	 */
 	public static function report(array $facts, array $findings, ?callable $text = null): string
 	{
-		$text ??= static fn (string $key, array $args): string => $key . ($args ? ' (' . implode(', ', $args) . ')' : '');
+		$text ??= static fn (string $key, array $args, ?int $count = null): string => $key . ($args ? ' (' . implode(', ', $args) . ')' : '');
 		$v      = $facts['versions'] ?? [];
 		$s      = $facts['settings'] ?? [];
 		$yn     = static fn ($b): string => $b ? 'yes' : 'no';
@@ -532,7 +570,7 @@ final class ConnectionDiagnostics
 		$lines[] = 'Findings:';
 
 		foreach ($findings as $f) {
-			$lines[] = '  [' . $f['level'] . '] ' . trim(strip_tags($text($f['key'], $f['args'])));
+			$lines[] = '  [' . $f['level'] . '] ' . trim(strip_tags($text($f['key'], $f['args'], $f['count'] ?? null)));
 		}
 
 		$lines[] = '';
