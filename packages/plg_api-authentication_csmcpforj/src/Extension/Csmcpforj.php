@@ -65,7 +65,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
-		if (!McpEndpointPath::matches((string) $server->get('REQUEST_URI', '', 'string'), McpEndpointPath::siteBaseFromApiBase(Uri::base(true)))) {
+		if (!McpEndpointPath::matches((string) $server->get('REQUEST_URI', '', 'raw'), McpEndpointPath::siteBaseFromApiBase(Uri::base(true)))) {
 			return;
 		}
 

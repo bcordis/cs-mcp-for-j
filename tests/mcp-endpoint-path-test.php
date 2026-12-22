@@ -93,6 +93,14 @@ check(McpEndpointPath::siteBaseFromApiBase('/my/api/site/api') === '/my/api/site
 check($yes('/apidemo/api/index.php/v1/mcp', McpEndpointPath::siteBaseFromApiBase('/apidemo/api')), 'endpoint of a site in /apidemo');
 check(!$yes('/demo/api/index.php/v1/mcp', McpEndpointPath::siteBaseFromApiBase('/apidemo/api')), 'not another folder\'s endpoint');
 
+// 5. Both plugins read REQUEST_URI raw: Joomla's 'string' filter decodes
+// HTML entities (&#63; would become ?), which the path test must not see.
+$auth = (string) file_get_contents($root . '/packages/plg_api-authentication_csmcpforj/src/Extension/Csmcpforj.php');
+$sys  = (string) file_get_contents($root . '/packages/plg_system_csmcpforj/src/Extension/Csmcpforj.php');
+check(str_contains($auth, "McpEndpointPath::matches((string) \$server->get('REQUEST_URI', '', 'raw')"), 'api-auth plugin reads REQUEST_URI raw');
+check(str_contains($sys, "McpEndpointPath::matches((string) \$app->input->server->get('REQUEST_URI', '', 'raw')"), 'system plugin reads REQUEST_URI raw for the endpoint test');
+check($yes('/api/index.php/v1/mcp&#63;x=1') === false, 'an HTML entity in the path is not decoded');
+
 echo "mcp-endpoint-path: $pass passed, $fail failed\n";
 
 exit($fail === 0 ? 0 : 1);

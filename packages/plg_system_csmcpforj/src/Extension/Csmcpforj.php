@@ -623,7 +623,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 		// endpoint path (McpEndpointPath). The query string never counts, so no
 		// other API address gets the handling below.
 		if (!$app->isClient('api') || $uri === '' || !class_exists(McpEndpointPath::class)
-			|| !McpEndpointPath::matches($uri, McpEndpointPath::siteBaseFromApiBase(\Joomla\CMS\Uri\Uri::base(true)))) {
+			|| !McpEndpointPath::matches((string) $app->input->server->get('REQUEST_URI', '', 'raw'), McpEndpointPath::siteBaseFromApiBase(\Joomla\CMS\Uri\Uri::base(true)))) {
 			return;
 		}
 
