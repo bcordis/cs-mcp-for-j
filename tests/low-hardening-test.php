@@ -265,6 +265,11 @@ check(str_contains($s, "(int) \$field['state'] !== 1"), 'field value: unpublishe
 check(str_contains($s, "(int) \$field['group_state'] !== 1 || !in_array((int) \$field['group_access'], \$levels, true)"), 'field value: hidden group refused');
 check(strpos($s, "\$field['group_state'] !== 1") < strpos($s, '$this->requireCanEditFieldItem('), 'field value: checked before the item');
 
+// Read rule: a legacy 0000-00-00 Finish Publishing date is open in lists as in single reads.
+$s = src($tools . 'ReadAccessTrait.php');
+check(str_contains($s, "' OR ' . \$down . ' < ' . \$db->quote('0001-01-01 00:00:00') . ')'"), 'read rule: list SQL treats a zero Finish date as open');
+check(str_contains($s, "str_starts_with(\$down, '0000')"), 'read rule: single read treats a zero Finish date as open');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

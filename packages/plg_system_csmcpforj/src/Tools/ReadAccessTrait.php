@@ -97,7 +97,8 @@ trait ReadAccessTrait
 			$up      = $db->quoteName($alias . '.publish_up');
 			$down    = $db->quoteName($alias . '.publish_down');
 			$parts[] = '(' . $up . ' IS NULL OR ' . $up . ' <= ' . $now . ')';
-			$parts[] = '(' . $down . ' IS NULL OR ' . $down . ' >= ' . $now . ')';
+			// A legacy 0000-00-00 "never" counts as open, as readInPublishWindow() has it.
+			$parts[] = '(' . $down . ' IS NULL OR ' . $down . ' >= ' . $now . ' OR ' . $down . ' < ' . $db->quote('0001-01-01 00:00:00') . ')';
 		}
 
 		return '(' . implode(' AND ', $parts) . ')';
