@@ -27,6 +27,8 @@ use Joomla\CMS\User\User;
  */
 final class SetArticleCustomJsonldBulkTool extends AbstractTool
 {
+	use SchemaAclTrait;
+
 	private const MAX_UPDATES_PER_CALL = 500;
 
 	public function getName(): string { return 'set_article_custom_jsonld_bulk'; }
@@ -101,6 +103,15 @@ final class SetArticleCustomJsonldBulkTool extends AbstractTool
 			}
 			if (!is_array($jsonld) || $jsonld === []) {
 				$results[] = ['index' => $i, 'item_id' => $itemId, 'ok' => false, 'error' => 'jsonld must be a non-empty object.'];
+				$failed++;
+				continue;
+			}
+
+			// Each item's Schema tab is on its edit screen: same permission.
+			try {
+				$this->requireCanEditSchemaItem($actor, $context, $itemId);
+			} catch (\Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException $e) {
+				$results[] = ['index' => $i, 'item_id' => $itemId, 'ok' => false, 'error' => $e->getMessage()];
 				$failed++;
 				continue;
 			}

@@ -22,6 +22,8 @@ use Joomla\CMS\User\User;
  */
 final class ClearArticleSchemaTool extends AbstractTool
 {
+	use SchemaAclTrait;
+
 	public function getName(): string { return 'clear_article_schema'; }
 
 	public function getDescription(): string
@@ -50,6 +52,10 @@ final class ClearArticleSchemaTool extends AbstractTool
 	{
 		$itemId  = $this->requireItemOrArticleId($arguments);
 		$context = (string) ($arguments['context'] ?? 'com_content.article');
+
+		// The item's Schema tab is on its edit screen: same permission. A
+		// Super User may also clear a row whose item no longer exists.
+		$this->requireCanEditSchemaItem($actor, $context, $itemId, false);
 
 		$delete = $this->db->getQuery(true)
 			->delete($this->db->quoteName('#__schemaorg'))

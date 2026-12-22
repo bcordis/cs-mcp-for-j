@@ -32,6 +32,7 @@ $tests = [
 	'logs-own-rows-test.php',
 	'activity-log-flood-test.php',
 	'field-value-safety-test.php',
+	'schema-acl-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

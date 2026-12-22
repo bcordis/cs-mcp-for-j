@@ -25,6 +25,8 @@ use Joomla\CMS\User\User;
  */
 final class SetArticleCustomJsonldTool extends AbstractTool
 {
+	use SchemaAclTrait;
+
 	public function getName(): string { return 'set_article_custom_jsonld'; }
 
 	public function getDescription(): string
@@ -62,6 +64,9 @@ final class SetArticleCustomJsonldTool extends AbstractTool
 		$itemId  = $this->requireItemOrArticleId($arguments);
 		$context = (string) ($arguments['context'] ?? 'com_content.article');
 		$jsonld  = $arguments['jsonld'] ?? null;
+
+		// The item's Schema tab is on its edit screen: same permission.
+		$this->requireCanEditSchemaItem($actor, $context, $itemId);
 
 		if (!is_array($jsonld) || empty($jsonld)) {
 			return ToolResult::error('jsonld must be a non-empty JSON object.');
