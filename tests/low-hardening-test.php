@@ -97,6 +97,27 @@ foreach (['joomlatoken.enabled', 'profile.address1', 'profile.aboutme', 'profile
 }
 check(str_contains($s, "\$key === 'joomlatoken.token' || preg_match(self::SECRET_PROFILE_KEY, \$key) === 1"), 'get_user applies SECRET_PROFILE_KEY');
 
+// get_system_information phpInfo: wider secret redaction. The method is
+// lifted out of the tool's source and run on its own.
+$s = src($tools . 'System/GetSystemInformationTool.php');
+if (preg_match('/(private static function redactRequestSecrets\(mixed \$value\): mixed\n\t\{.*?\n\t\})/s', $s, $m) === 1) {
+	eval('final class RedactProbe { ' . str_replace('private static', 'public static', $m[1]) . ' }');
+	$out = RedactProbe::redactRequestSecrets([
+		'DATABASE_URL' => 'mysql://u:p@db/x', 'APP_DSN' => 'pgsql:host=db;password=x', 'DB_PWD' => 'x',
+		'REDIS_URL' => 'redis://:pw@cache:6379', 'HTTP_AUTHORIZATION' => 'Bearer x',
+		'CACHE_ADDR' => 'redis://default:hunter2@10.0.0.5:6379/0', 'HOME' => '/home/site', 'PATH' => '/usr/bin',
+		'nested' => ['MAIL' => 'smtp://bob:pw@mail:25', 'SERVER_NAME' => 'example.org'],
+	]);
+	foreach (['DATABASE_URL', 'APP_DSN', 'DB_PWD', 'REDIS_URL', 'HTTP_AUTHORIZATION'] as $k) {
+		check($out[$k] === '[removed]', "phpInfo removes $k");
+	}
+	check($out['CACHE_ADDR'] === 'redis://default:[removed]@10.0.0.5:6379/0', 'phpInfo masks a password inside a URL value');
+	check($out['nested']['MAIL'] === 'smtp://bob:[removed]@mail:25', 'phpInfo masks nested URL passwords');
+	check($out['HOME'] === '/home/site' && $out['PATH'] === '/usr/bin' && $out['nested']['SERVER_NAME'] === 'example.org', 'phpInfo keeps ordinary values');
+} else {
+	check(false, 'redactRequestSecrets found');
+}
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

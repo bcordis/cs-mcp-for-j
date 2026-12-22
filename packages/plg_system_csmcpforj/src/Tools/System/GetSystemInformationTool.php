@@ -87,12 +87,18 @@ final class GetSystemInformationTool extends AbstractTool
 	 */
 	private static function redactRequestSecrets(mixed $value): mixed
 	{
+		if (is_string($value)) {
+			// A connection address with its password in it (mysql://user:pw@host,
+			// redis://:pw@host) under a key name the list below misses.
+			return preg_replace('#([a-z][a-z0-9+.-]*://[^/\s:@]*:)[^@\s/]+@#i', '$1[removed]@', $value) ?? $value;
+		}
+
 		if (!is_array($value)) {
 			return $value;
 		}
 
 		foreach ($value as $key => $item) {
-			$value[$key] = is_string($key) && preg_match('/authorization|x[-_]joomla[-_]token|cookie|php_auth_pw|pass(word)?|secret|token|api[-_]?key|private[-_]?key|credential/i', $key)
+			$value[$key] = is_string($key) && preg_match('/authorization|x[-_]joomla[-_]token|cookie|php_auth_pw|pass(word)?|secret|token|api[-_]?key|private[-_]?key|credential|dsn|pwd|database[-_]?url|redis[-_]?url|salt|access[-_]?key/i', $key)
 				? '[removed]'
 				: self::redactRequestSecrets($item);
 		}
