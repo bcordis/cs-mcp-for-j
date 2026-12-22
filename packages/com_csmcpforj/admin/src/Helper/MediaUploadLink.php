@@ -299,7 +299,13 @@ final class MediaUploadLink
 	 */
 	private static function requestOAuthClient(int $userId): string
 	{
-		$auth = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+		// Same order as the sign-in plugin: an empty HTTP_AUTHORIZATION falls
+		// back to REDIRECT_HTTP_AUTHORIZATION (CGI hosts with a rewrite rule).
+		$auth = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+
+		if ($auth === '') {
+			$auth = (string) ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+		}
 
 		if (stripos($auth, 'Bearer ') !== 0) {
 			return '';
@@ -313,7 +319,13 @@ final class MediaUploadLink
 
 		$grant = OAuthServer::validateAccessToken($bearer);
 
-		return $grant !== null && (int) $grant['user_id'] === $userId ? (string) $grant['client_id'] : '';
+		// An OAuth request whose app can't be named gets no link, rather than a
+		// link that would outlive the connection.
+		if ($grant === null || (int) $grant['user_id'] !== $userId || (string) $grant['client_id'] === '') {
+			throw new \RuntimeException('Could not tie the upload link to this app\'s connection; sign the app in again and retry.');
+		}
+
+		return (string) $grant['client_id'];
 	}
 
 	private static function b64(string $raw): string

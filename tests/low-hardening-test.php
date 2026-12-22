@@ -328,6 +328,11 @@ foreach ($xml->xpath('//files/file[@type="plugin"]') ?: [] as $file) {
 check($found === ['authentication/foo', 'multifactorauth/bar'], 'uninstall: manifest ids resolve to folder/element');
 check(is_string($pg::uninstallRefusal('plugin', 'authentication', 'foo')), 'uninstall: such a manifest entry is refused');
 
+// Upload links: header fallback as the sign-in plugin, and no unbound link on an OAuth request.
+$s = src($admin . 'Helper/MediaUploadLink.php');
+check((bool) preg_match("/\\\$auth = \\(string\\) \\(\\\$_SERVER\\['HTTP_AUTHORIZATION'\\] \\?\\? ''\\);\\s*if \\(\\\$auth === ''\\) \\{\\s*\\\$auth = \\(string\\) \\(\\\$_SERVER\\['REDIRECT_HTTP_AUTHORIZATION'\\] \\?\\? ''\\);/", $s), 'upload link: empty Authorization falls back to REDIRECT_');
+check(before(substr($s, (int) strpos($s, 'private static function requestOAuthClient(')), "(string) \$grant['client_id'] === ''", 'throw new \\RuntimeException('), 'upload link: OAuth request without a client is refused');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
