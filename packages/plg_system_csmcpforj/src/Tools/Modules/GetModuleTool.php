@@ -19,6 +19,8 @@ use Joomla\Database\ParameterType;
 
 final class GetModuleTool extends AbstractTool
 {
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
+
 	public function getName(): string { return 'get_module'; }
 
 	public function getDescription(): string
@@ -50,10 +52,18 @@ final class GetModuleTool extends AbstractTool
 			->from($this->db->quoteName('#__modules'))
 			->where($this->db->quoteName('id') . ' = ' . $id);
 		$row = $this->db->setQuery($query)->loadAssoc();
-		if (!$row) {
-			return ToolResult::error('Module ' . $id . ' not found.');
+		$scope = $this->readScope($actor, 'com_modules');
+		if (!$row || !$this->moduleReadable($actor, $row, $scope)) {
+			return ToolResult::error('Module ' . $id . ' not found, or your account may not see it.');
 		}
 		$row['params'] = $row['params'] ? json_decode((string) $row['params'], true) : null;
+
+		// A module's settings are only on its admin screen, never on the
+		// site, and can hold things like service keys.
+		if ($scope === 'site') {
+			$row['params']        = null;
+			$row['params_hidden'] = 'The module\'s settings need access to the Modules admin screen.';
+		}
 
 		// Menu assignments, raw: 0 = all pages, positive = only on, negative = all except.
 		$mq = $this->db->getQuery(true)
@@ -98,5 +108,21 @@ final class GetModuleTool extends AbstractTool
 		}
 
 		return ToolResult::json($row);
+	}
+
+	/**
+	 * Super Users: any module. With the Modules screen: the admin list's
+	 * Access rule. Otherwise: site modules the site would show them.
+	 *
+	 * @param array<string, mixed> $row
+	 */
+	private function moduleReadable(User $actor, array $row, string $scope): bool
+	{
+		return match ($scope) {
+			'all'   => true,
+			'admin' => self::readLevelAllowed($actor, $row['access']),
+			default => (int) $row['client_id'] === 0
+				&& self::readRowOnSite($actor, $row, 'published', [1], self::readNowUtc()),
+		};
 	}
 }

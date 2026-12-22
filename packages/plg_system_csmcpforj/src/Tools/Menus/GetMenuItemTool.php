@@ -19,6 +19,8 @@ use Joomla\Database\ParameterType;
 
 final class GetMenuItemTool extends AbstractTool
 {
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
+
 	public function getName(): string { return 'get_menu_item'; }
 
 	public function getDescription(): string
@@ -50,8 +52,8 @@ final class GetMenuItemTool extends AbstractTool
 			->from($this->db->quoteName('#__menu'))
 			->where($this->db->quoteName('id') . ' = ' . $id);
 		$row = $this->db->setQuery($query)->loadAssoc();
-		if (!$row) {
-			return ToolResult::error('Menu item ' . $id . ' not found.');
+		if (!$row || !$this->menuItemReadable($actor, $row)) {
+			return ToolResult::error('Menu item ' . $id . ' not found, or your account may not see it.');
 		}
 		$row['params'] = $row['params'] ? json_decode((string) $row['params'], true) : null;
 
@@ -77,5 +79,21 @@ final class GetMenuItemTool extends AbstractTool
 		}
 
 		return ToolResult::json($row);
+	}
+
+	/**
+	 * Super Users: any item. With the Menus screen: the admin list's Access
+	 * rule. Otherwise: what the site's menus show them.
+	 *
+	 * @param array<string, mixed> $row
+	 */
+	private function menuItemReadable(User $actor, array $row): bool
+	{
+		return match ($this->readScope($actor, 'com_menus')) {
+			'all'   => true,
+			'admin' => self::readLevelAllowed($actor, $row['access']),
+			default => (int) $row['client_id'] === 0 && (int) $row['id'] > 1
+				&& self::readRowOnSite($actor, $row, 'published', [1], self::readNowUtc()),
+		};
 	}
 }

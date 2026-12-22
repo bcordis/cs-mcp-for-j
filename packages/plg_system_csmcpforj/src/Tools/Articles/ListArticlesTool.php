@@ -17,13 +17,17 @@ use Joomla\CMS\User\User;
 
 final class ListArticlesTool extends AbstractTool
 {
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
+
 	public function getName(): string { return 'list_articles'; }
 
 	public function getDescription(): string
 	{
 		return 'List articles with optional filters: search by title substring, by category, '
 			. 'by author, by state, by language. Returns id, title, alias, catid, state, '
-			. 'language, access, created/modified timestamps, hits.';
+			. 'language, access, created/modified timestamps, hits. Lists the articles Joomla would show you: with access to the '
+			. 'Articles admin screen, those in your viewing levels; otherwise what the site shows you, plus your own articles '
+			. 'when you may edit your own.';
 	}
 
 	public function getInputSchema(): array
@@ -48,7 +52,11 @@ final class ListArticlesTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
-		$applyFilters = function ($query) use ($arguments): void {
+		$readRule     = $this->articlesReadCondition($actor);
+		$applyFilters = function ($query) use ($arguments, $readRule): void {
+			if ($readRule !== '') {
+				$query->where($readRule);
+			}
 			if (!empty($arguments['search'])) {
 				$like = '%' . $this->db->escape((string) $arguments['search'], true) . '%';
 				$query->where($this->db->quoteName('a.title') . ' LIKE ' . $this->db->quote($like, false));
@@ -98,7 +106,11 @@ final class ListArticlesTool extends AbstractTool
 		// knows when to stop paginating without poll-till-empty.
 		$totalQuery = $this->db->getQuery(true)
 			->select('COUNT(*)')
-			->from($this->db->quoteName('#__content', 'a'));
+			->from($this->db->quoteName('#__content', 'a'))
+			->leftJoin(
+				$this->db->quoteName('#__categories', 'c')
+				. ' ON ' . $this->db->quoteName('c.id') . ' = ' . $this->db->quoteName('a.catid')
+			);
 		$applyFilters($totalQuery);
 		$total = (int) $this->db->setQuery($totalQuery)->loadResult();
 
@@ -109,5 +121,40 @@ final class ListArticlesTool extends AbstractTool
 			'offset'   => $offset,
 			'articles' => $rows,
 		]);
+	}
+
+	/**
+	 * The articles Joomla would list for the caller, as a WHERE condition ('' =
+	 * all, for Super Users). With the Articles screen: the admin list's
+	 * Access rule on article and category. Otherwise the site's lists:
+	 * article and category in their viewing levels, category published, and
+	 * published or archived inside the dates, or also unpublished for someone
+	 * who may edit or change state on articles; plus their own articles when
+	 * they may edit their own (front-end editing opens those in any state).
+	 */
+	private function articlesReadCondition(User $actor): string
+	{
+		$scope = $this->readScope($actor, 'com_content');
+
+		if ($scope === 'all') {
+			return '';
+		}
+
+		$db       = $this->db;
+		$category = $this->readAccessCondition($actor, 'c');
+
+		if ($scope === 'admin') {
+			return '(' . $this->readAccessCondition($actor, 'a') . ' AND ' . $category . ')';
+		}
+
+		$editor  = $actor->authorise('core.edit', 'com_content') || $actor->authorise('core.edit.state', 'com_content');
+		$visible = '(' . $this->readSiteCondition($actor, 'a', 'state', $editor ? [0, 1, 2] : [1, 2], !$editor)
+			. ' AND ' . $category . ' AND ' . $db->quoteName('c.published') . ' = 1)';
+
+		if ($actor->authorise('core.edit.own', 'com_content') && (int) $actor->id > 0) {
+			$visible = '(' . $visible . ' OR ' . $db->quoteName('a.created_by') . ' = ' . (int) $actor->id . ')';
+		}
+
+		return $visible;
 	}
 }
