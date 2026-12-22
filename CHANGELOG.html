@@ -1,5 +1,23 @@
 <div class="changelog-container">
 <h1>📋 MCP for J — Changelog</h1>
+<h2>🔒 Version 2.18.2 (December 22, 2026)</h2>
+<p>Security release. Updating is recommended.</p>
+<h3>🔒 Security</h3>
+<ul>
+<li><strong>Security hardening of <code>fetch_rendered_url</code>.</strong> When the site has a Live Site URL it fetches from that address. When it has none, it always fetches from this server itself, on the standard port of the http or https connection the AI app's request really came in on, so the web server answers with the same site the AI app is connected to. Pages must be inside the site's own folder, server status pages and server tool pages are never fetched, redirects are followed only within the site (at most 3, and between http and https only with a Live Site URL), a redirect away from the site is reported without a private address, and one page fetch runs at a time with a 20-second limit (default 15). Found in our own security review.
+<ul>
+<li>⚠️ Without a Live Site URL the page is fetched from this server directly, not through a CDN, load balancer or proxy. So the tool now asks for the Live Site URL on a site behind a proxy on the same server (such as nginx in front of Apache), behind a load balancer or a CDN such as Cloudflare, on a non-standard port, or reached by IP address, and when the fetch fails with a certificate or connection error (common with a Cloudflare Origin CA certificate or Flexible SSL). The Live Site URL is <code>$live_site</code> in the site's <code>configuration.php</code>, e.g. <code>public $live_site = 'https://www.example.com';</code> (Joomla 4 and later have no field for it in Global Configuration). Then the page is fetched through that address, as before. The tool also needs libcurl 7.49 or later and a writable temp folder (Joomla's temp folder, or else the site's <code>tmp</code> or <code>cache</code> folder).</li>
+<li>⚠️ Without a Live Site URL, only pages Joomla itself answers come back with their content. A static file (such as robots.txt) or a page from a server-level cache (such as LiteSpeed Cache or Varnish) comes back with its status only. Set the Live Site URL to read those too.</li>
+<li>⚠️ A page whose address starts with the name of a server status page or a server tool is not fetched, and the message names the word: <code>status</code> and <code>ping</code> (as a whole word at the start of the address), and <code>munin</code>, <code>phppgadmin</code>, <code>phpmyadmin</code>, <code>phpsysinfo</code>, <code>adminer</code>, <code>cacti</code>, <code>nagios</code>, <code>icinga</code>, <code>zabbix</code>, <code>ganglia</code>, <code>mrtg</code> and <code>smokeping</code> (at the start of it). Fetch such a page by its <code>index.php?option=…</code> address instead.</li>
+</ul>
+</li>
+<li><strong>MCP for J sign-in tokens (OAuth) are now accepted only at the MCP endpoint, as intended, and no longer on other Joomla API addresses.</strong></li>
+</ul>
+<h3>🐛 Fixed</h3>
+<ul>
+<li><strong><code>fetch_rendered_url</code> reads <code>extract_jsonld</code> and <code>include_html</code> given as text correctly</strong>: <code>"false"</code> used to count as true. A value that isn't true or false is now refused with a clear message.</li>
+<li><strong>An answer with text that isn't valid UTF-8 no longer comes back empty</strong>; those characters are replaced.</li>
+</ul>
 <h2>🔒 Version 2.18.1 (December 19, 2026)</h2>
 <h3>🔒 Security</h3>
 <ul>
