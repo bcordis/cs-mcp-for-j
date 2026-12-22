@@ -8,7 +8,7 @@
 	<license>GNU General Public License version 2 or later; see LICENSE.txt</license>
 	<authorEmail>support@cybersalt.com</authorEmail>
 	<authorUrl>https://cybersalt.com</authorUrl>
-	<version>2.18.1</version>
+	<version>2.19.0</version>
 	<description>COM_CSMCPFORJ_XML_DESCRIPTION</description>
 
 	<namespace path="src">Cybersalt\Component\Csmcpforj</namespace>
@@ -25,6 +25,7 @@
 			<menu link="option=com_csmcpforj&amp;view=catalog">COM_CSMCPFORJ_SUBMENU_CATALOG</menu>
 			<menu link="option=com_csmcpforj&amp;view=setupguide">COM_CSMCPFORJ_SUBMENU_SETUPGUIDE</menu>
 			<menu link="option=com_csmcpforj&amp;view=logs">COM_CSMCPFORJ_SUBMENU_LOGS</menu>
+			<menu link="option=com_csmcpforj&amp;view=diagnostics">COM_CSMCPFORJ_SUBMENU_DIAGNOSTICS</menu>
 			<menu link="option=com_csmcpforj&amp;view=support">COM_CSMCPFORJ_SUBMENU_SUPPORT</menu>
 		</submenu>
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 🚀 Version 2.19.0 (December 22, 2026)
+
+**Connections that sign in with OAuth no longer drop when the app renews twice, and a new Diagnostics page shows why a connection stops working.** Prompted by Brent Cordis's report that OAuth "breaks or refuses to work at some point". Thank you, Brent.
+
+### 🐛 Fixed
+- **A connection that signed in with OAuth no longer ends when the AI app sends the same renewal twice.** An app gets a new access token every hour or so with its refresh token, and each renewal ends the old refresh token. When the old one came back, MCP for J took it for a stolen token and ended the whole connection. That also happened when the app itself sent the same renewal twice: two renewals at the same moment from the app's servers, or a retry after the first answer was lost on the way (a slow host or a proxy timeout). The app then held only refused tokens, the connection "broke at some point", and the only way back was to sign in again. Now the same refresh token sent again within 60 seconds of its renewal is answered again, at most 3 times, as long as the connection hasn't been ended (disconnected on the Dashboard, a password change, a blocked user). Any later reuse still ends the connection, as before. Each repeat is written to the Logs as a warning, and a refused reuse now says how long after the renewal it came.
+
+### 🚀 Added
+- **Components → MCP for J → Diagnostics** (Super Users, and groups allowed to Configure ACL & Options on MCP for J): why a connection to an AI app stops working, on one page. It lists what it found in plain words, with the fix for each: the Authorization header not reaching PHP, a refresh token reused, tokens issued for another address of the site (with or without www, http or https), a clock that's off, sign-ins whose token request never arrived, a firewall extension, the activity log switched off. It shows every connected app with its user, when it signed in, when it was last used, until when its tokens are valid and how often they were renewed, the counts for the last 7 days and the newest sign-in and token problems. **Report for support** is a text to copy into a support request, with no tokens, passwords or e-mail addresses and with user names shortened. Nothing on the page changes anything. The Dashboard links to it under Check connection.
+- **Check connection tests the Authorization header.** Both ways of connecting send their credential in the Authorization header (an OAuth access token, or a Joomla API token as a Bearer token), and some hosts drop that header before PHP sees it; then every call looks like one with no credentials. The Dashboard's Check connection, and Run the checks on the Diagnostics page, now send a made-up test value to the MCP address and say whether it arrives unchanged. If it doesn't, Diagnostics gives the `.htaccess` line (or `CGIPassAuth On`) that fixes it on Apache.
+
 ## 🔒 Version 2.18.1 (December 19, 2026)
 
 ### 🔒 Security
