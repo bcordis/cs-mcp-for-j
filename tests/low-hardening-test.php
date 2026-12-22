@@ -249,7 +249,7 @@ check(!preg_match('/\n\t\t\treturn \$data;\n\t\t\}(?!;)/', substr($f, 0, (int) s
 
 // Scheduled tasks and users go through their form's filters before the save.
 foreach ([
-	'ScheduledTasks/SaveScheduledTaskTrait.php' => '$data = $this->csmcpApplyFormTextFilters($model, $data, [\'type\' => $type]);',
+	'ScheduledTasks/SaveScheduledTaskTrait.php' => '$this->csmcpApplyFormTextFilters($model, $data, [\'type\' => $type]);',
 	'Users/CreateUserTool.php'                  => '$model->save($this->csmcpApplyFormTextFilters($model, $data))',
 	'Users/UpdateUserTool.php'                  => '$model->save($this->csmcpApplyFormTextFilters($model, $data))',
 ] as $file => $needle) {
@@ -334,6 +334,10 @@ check(is_string($pg::uninstallRefusal('plugin', 'authentication', 'foo')), 'unin
 $s = src($admin . 'Helper/MediaUploadLink.php');
 check((bool) preg_match("/\\\$auth = \\(string\\) \\(\\\$_SERVER\\['HTTP_AUTHORIZATION'\\] \\?\\? ''\\);\\s*if \\(\\\$auth === ''\\) \\{\\s*\\\$auth = \\(string\\) \\(\\\$_SERVER\\['REDIRECT_HTTP_AUTHORIZATION'\\] \\?\\? ''\\);/", $s), 'upload link: empty Authorization falls back to REDIRECT_');
 check(before(substr($s, (int) strpos($s, 'private static function requestOAuthClient(')), "(string) \$grant['client_id'] === ''", 'throw new \\RuntimeException('), 'upload link: OAuth request without a client is refused');
+
+// Scheduled tasks: the type's options are filtered once (stCheckParams), not twice.
+$s = src($tools . 'ScheduledTasks/SaveScheduledTaskTrait.php');
+check(before($s, "unset(\$data['params']);", 'csmcpApplyFormTextFilters($model, $data') && before($s, 'csmcpApplyFormTextFilters($model, $data', "\$data['params'] = \$params;"), 'scheduled task: params skip the second filter pass');
 
 // @sections
 
