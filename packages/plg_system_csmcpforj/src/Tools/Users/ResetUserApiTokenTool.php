@@ -27,7 +27,9 @@ final class ResetUserApiTokenTool extends AbstractTool
 		return 'Generate a fresh API token for a user and return the new display string '
 			. '(format "<algo>:<userid>:<hmac>", base64-encoded). The user can paste this '
 			. 'directly into an MCP client\'s Authorization: Bearer header. Also sets the '
-			. 'token to enabled. Any previously-issued token for the user is invalidated.';
+			. 'token to enabled. Any previously-issued token for the user is invalidated. '
+			. 'As in Joomla, the token text is returned only for your own account or to a Super User; '
+			. 'for anyone else the token is reset and they see the new one in their own profile.';
 	}
 
 	public function getInputSchema(): array
@@ -60,6 +62,15 @@ final class ResetUserApiTokenTool extends AbstractTool
 				'Token reset succeeded but the display token could not be computed. '
 				. 'Joomla\'s site secret may be empty — check configuration.php.'
 			);
+		}
+
+		if (!$this->mayReceiveApiTokenOf($actor, $userId)) {
+			return ToolResult::json([
+				'ok'      => true,
+				'user_id' => $userId,
+				'note'    => 'The token was reset. Joomla shows an API token only to its owner, so the new token is not '
+					. 'returned here: user ' . $userId . ' can see it in their own profile (Edit Account > Joomla API Token).',
+			] + $result['status']);
 		}
 
 		return ToolResult::json([

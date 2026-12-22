@@ -33,7 +33,8 @@ final class CreateUserTool extends AbstractTool
 			. 'block (default 0), sendEmail (default 0), requireReset (default 0), params (user settings). '
 			. 'Only a Super User can create a user in a Super User group. Set enable_api_token=true '
 			. 'to mint a fresh Joomla API token for the new user in the same call — the response '
-			. 'will include a display_token the user can paste into an MCP client immediately.';
+			. 'will include a display_token the user can paste into an MCP client immediately '
+			. '(Super Users only; for anyone else the new user sees the token in their own profile, as in Joomla).';
 	}
 
 	public function getInputSchema(): array
@@ -52,7 +53,7 @@ final class CreateUserTool extends AbstractTool
 				'requireReset' => ['type' => 'integer', 'enum' => [0, 1], 'description' => 'Require Password Reset at first login.'],
 				'params'       => ['type' => 'object', 'additionalProperties' => true, 'description' => self::userParamsDescription('omitted keys stay at Use Default.')],
 				'profile'      => ['type' => 'object', 'additionalProperties' => true, 'description' => self::userProfileDescription()],
-				'enable_api_token' => ['type' => 'boolean', 'description' => 'If true, mint a Joomla API token for the new user and return a display_token in the response.'],
+				'enable_api_token' => ['type' => 'boolean', 'description' => 'If true, mint a Joomla API token for the new user and return a display_token in the response (to a Super User; others get a note, as Joomla shows tokens only to their owner).'],
 			],
 			'additionalProperties' => false,
 		];
@@ -200,7 +201,11 @@ final class CreateUserTool extends AbstractTool
 
 				$helper      = new JoomlatokenHelper($this->db);
 				$tokenResult = $helper->reset($id);
-				if ($tokenResult['display_token'] !== '') {
+				if (!$this->mayReceiveApiTokenOf($actor, $id)) {
+					$response['token_enabled'] = $tokenResult['status']['enabled'] ?? true;
+					$response['token_note']    = 'An API token was made. Joomla shows an API token only to its owner (or a '
+						. 'Super User), so it is not returned here: the new user can see it in their own profile.';
+				} elseif ($tokenResult['display_token'] !== '') {
 					$response['display_token']   = $tokenResult['display_token'];
 					$response['paste_as']        = 'Authorization: Bearer ' . $tokenResult['display_token'];
 					$response['token_enabled']   = $tokenResult['status']['enabled'] ?? true;

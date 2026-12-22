@@ -26,6 +26,7 @@ $tests = [
 	'form-filter-test.php',
 	'core-acl-test.php',
 	'install-privilege-guard.php',
+	'api-token-visibility-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

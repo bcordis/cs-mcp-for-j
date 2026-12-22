@@ -70,4 +70,18 @@ trait UsersAclTrait
 		$this->requireUsersRight($actor, $action, $doing);
 		$this->requireCanEditTargetUser($actor, $targetId);
 	}
+
+	/**
+	 * Whether a tool may hand back the API token text of a user.
+	 *
+	 * Joomla only ever shows a token to its owner: the User - Joomla API Token
+	 * plugin hides the token when anyone else edits the account. Resetting
+	 * someone else's token is allowed for whoever may edit them, but the new
+	 * token text goes back only to the owner, or to a Super User (who can
+	 * already do anything with that account).
+	 */
+	private function mayReceiveApiTokenOf(User $actor, int $userId): bool
+	{
+		return (int) $actor->id === $userId || $actor->authorise('core.admin');
+	}
 }
