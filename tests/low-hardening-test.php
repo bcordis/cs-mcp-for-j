@@ -276,6 +276,16 @@ $pg = \Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\PrivilegeGuard::
 check(in_array('core.login.api', $pg::ADMIN_GROUP_ACTIONS, true) && in_array('core.api', $pg::ADMIN_GROUP_ACTIONS, true), 'ADMIN_GROUP_ACTIONS includes API login + API access');
 check(array_intersect(['core.admin', 'core.manage', 'core.login.admin'], $pg::ADMIN_GROUP_ACTIONS) === ['core.admin', 'core.manage', 'core.login.admin'], 'ADMIN_GROUP_ACTIONS keeps the admin rights');
 
+// Contacts: schema and field-value readers follow the contact read rule.
+$s = src($tools . 'ReadAccessTrait.php');
+check(str_contains($s, 'private function contactIdReadable(User $actor, int $id): bool'), 'contactIdReadable exists');
+$c = substr($s, (int) strpos($s, 'private function contactIdReadable('), 2400);
+foreach (["readScope(\$actor, 'com_contact')", "'com_contact.contact.'", "(int) \$row['published'] === 1", 'readInPublishWindow(', "readLevelAllowed(\$actor, \$row['category_access'])"] as $needle) {
+	check(str_contains($c, $needle), "contactIdReadable uses $needle");
+}
+check(str_contains(src($tools . 'Fields/GetFieldValuesTool.php'), '!$this->contactIdReadable($actor, $itemId)'), 'get_custom_field_values checks contacts');
+check(str_contains(src($tools . 'SchemaOrg/GetArticleSchemaTool.php'), "\$context === 'com_contact.contact' && !\$this->contactIdReadable(\$actor, \$itemId)"), 'get_article_schema checks contacts');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

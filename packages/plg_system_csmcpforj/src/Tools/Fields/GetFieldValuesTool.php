@@ -79,8 +79,8 @@ final class GetFieldValuesTool extends AbstractTool
 			}
 		} elseif ($component === 'com_contact' && in_array($section, ['contact', 'mail'], true)) {
 			$catid = $this->itemCategory('#__contact_details', $itemId);
-			if ($catid === null) {
-				return ToolResult::error('Contact ' . $itemId . ' not found.');
+			if ($catid === null || !$this->contactIdReadable($actor, $itemId)) {
+				return ToolResult::error('Contact ' . $itemId . ' not found, or your account may not see it.');
 			}
 		} elseif ($component === 'com_users' && $section === 'user') {
 			// As get_user: your own account always; anyone else's needs the

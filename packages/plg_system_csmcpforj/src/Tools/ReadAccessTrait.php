@@ -264,6 +264,55 @@ trait ReadAccessTrait
 		return is_array($row) && $this->articleReadable($actor, $row);
 	}
 
+	/**
+	 * Whether Joomla would show this contact to the caller, the article rule
+	 * for com_contact: everything to a Super User; a contact they may edit;
+	 * with the Contacts screen, contact and category in their viewing levels;
+	 * otherwise the site's contact view (published, inside its dates, contact
+	 * and category in their viewing levels, category published). False when
+	 * the contact does not exist.
+	 */
+	private function contactIdReadable(User $actor, int $id): bool
+	{
+		$db  = $this->db;
+		$row = $db->setQuery(
+			$db->getQuery(true)
+				->select($db->quoteName(['a.id', 'a.created_by', 'a.access', 'a.published', 'a.publish_up', 'a.publish_down']))
+				->select([$db->quoteName('c.access', 'category_access'), $db->quoteName('c.published', 'category_published')])
+				->from($db->quoteName('#__contact_details', 'a'))
+				->leftJoin($db->quoteName('#__categories', 'c') . ' ON ' . $db->quoteName('c.id') . ' = ' . $db->quoteName('a.catid'))
+				->where($db->quoteName('a.id') . ' = ' . $id)
+		)->loadAssoc();
+
+		if (!is_array($row)) {
+			return false;
+		}
+
+		$scope = $this->readScope($actor, 'com_contact');
+
+		if ($scope === 'all') {
+			return true;
+		}
+
+		$asset = 'com_contact.contact.' . (int) $row['id'];
+
+		if ($actor->authorise('core.edit', $asset)
+			|| ((int) $actor->id > 0 && $actor->authorise('core.edit.own', $asset) && (int) $row['created_by'] === (int) $actor->id)) {
+			return true;
+		}
+
+		if (!self::readLevelAllowed($actor, $row['access']) || !self::readLevelAllowed($actor, $row['category_access'])) {
+			return false;
+		}
+
+		if ($scope === 'admin') {
+			return true;
+		}
+
+		return (int) $row['category_published'] === 1 && (int) $row['published'] === 1
+			&& self::readInPublishWindow($row['publish_up'], $row['publish_down'], self::readNowUtc());
+	}
+
 	/** readCategoryRow() for a category id of $extension. False when it does not exist. */
 	private function categoryIdReadable(User $actor, int $id, string $extension): bool
 	{

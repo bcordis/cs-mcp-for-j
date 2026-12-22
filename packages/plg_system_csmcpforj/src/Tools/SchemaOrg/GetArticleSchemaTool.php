@@ -65,6 +65,10 @@ final class GetArticleSchemaTool extends AbstractTool
 			return ToolResult::error('Article ' . $itemId . ' not found, or your account may not see it.');
 		}
 
+		if ($context === 'com_contact.contact' && !$this->contactIdReadable($actor, $itemId)) {
+			return ToolResult::error('Contact ' . $itemId . ' not found, or your account may not see it.');
+		}
+
 		$query = $this->db->getQuery(true)
 			->select($this->db->quoteName(['id', 'itemId', 'context', 'schemaType', 'schema']))
 			->from($this->db->quoteName('#__schemaorg'))
