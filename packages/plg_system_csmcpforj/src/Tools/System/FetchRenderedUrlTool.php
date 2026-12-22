@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\System;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Helper\FetchProof;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\User;
@@ -26,7 +27,10 @@ use Joomla\CMS\User\User;
  * Without a Live Site URL, Uri::root() comes from the request's Host header,
  * which the caller controls (and on Apache and LiteSpeed so do SERVER_NAME and
  * SERVER_PORT), so the request is never sent where that header points: see
- * siteTarget(). Optionally extracts JSON-LD blocks since that's the dominant
+ * siteTarget(). That request comes from this server itself, which the web
+ * server may trust more than a visitor, so without a Live Site URL a page's
+ * content is returned only when this Joomla answered it: see FetchProof.
+ * Optionally extracts JSON-LD blocks since that's the dominant
  * verification use case.
  */
 final class FetchRenderedUrlTool extends AbstractTool
@@ -42,6 +46,13 @@ final class FetchRenderedUrlTool extends AbstractTool
 
 	/** Joomla 4+ has no field for it in Global Configuration; it is set in configuration.php. */
 	private const LIVE_SITE_HINT = 'If the site is reached at another address or port, set it as the Live Site URL: $live_site in the site\'s configuration.php, e.g. public $live_site = \'https://www.example.com\';';
+
+	/** Shown instead of the content when it isn't confirmed that this Joomla answered. */
+	private const WITHHELD = 'Only the status is shown, because it could not be confirmed that this site\'s Joomla answered this request itself. '
+		. 'Usually it is a static file (such as robots.txt) or a page from a server-level cache (such as LiteSpeed Cache or Varnish; the same page may come back '
+		. 'with its content before it is cached). It can also be a firewall or cache plugin that answers before MCP for J, or an error while Joomla starts. '
+		. 'Without a Live Site URL only pages Joomla itself answers come back with their content. To read this one too, set the Live Site URL: '
+		. '$live_site in the site\'s configuration.php, e.g. public $live_site = \'https://www.example.com\';';
 
 	/**
 	 * Server status pages that answer requests from the server itself
@@ -92,7 +103,9 @@ final class FetchRenderedUrlTool extends AbstractTool
 			. 'is the Live Site URL ($live_site in configuration.php) when one is set; otherwise the address '
 			. 'this request came in on, fetched from this server itself on the standard port of the connection '
 			. 'this request really used (a site behind a CDN, load balancer or a proxy on the same server needs '
-			. 'the Live Site URL). Redirects are followed only within the site, at most 3. One page fetch at a '
+			. 'the Live Site URL). Without a Live Site URL only pages Joomla itself answers come back with their '
+			. 'content; a static file (such as robots.txt) or a page from a server-level cache comes back with its '
+			. 'status only (content_withheld). Redirects are followed only within the site, at most 3. One page fetch at a '
 			. 'time per site. Optional: '
 			. 'extract_jsonld=true returns parsed JSON-LD blocks from <script type="application/ld+json"> '
 			. 'tags so the agent can verify Schema.org writes landed without re-grepping the HTML. '
@@ -223,6 +236,12 @@ final class FetchRenderedUrlTool extends AbstractTool
 			while (true) {
 				$response = $this->fetch($absoluteUrl, $target, max(1, (int) ceil($deadline - microtime(true))));
 
+				// Not from this Joomla: nothing but the status is used, so a
+				// redirect in it is not followed or shown either.
+				if ($response['withheld']) {
+					break;
+				}
+
 				if (!\in_array($response['status'], [301, 302, 303, 307, 308], true) || $response['location'] === '') {
 					break;
 				}
@@ -263,6 +282,10 @@ final class FetchRenderedUrlTool extends AbstractTool
 				flock($lock, LOCK_UN);
 				fclose($lock);
 			}
+		}
+
+		if ($response['withheld']) {
+			return ToolResult::json($this->withheldResult($absoluteUrl, $response['status'], $redirects));
 		}
 
 		// A page in another encoding, or the 1.5 MB cut inside a character,
@@ -324,6 +347,27 @@ final class FetchRenderedUrlTool extends AbstractTool
 		}
 
 		return ToolResult::json($result);
+	}
+
+	/**
+	 * The whole answer when the content is withheld: the address that was
+	 * asked for, the redirects this Joomla itself sent, the status, and why.
+	 *
+	 * @param string[] $redirects
+	 */
+	private function withheldResult(string $url, int $status, array $redirects): array
+	{
+		$result = [
+			'url'              => mb_scrub($url, 'UTF-8'),
+			'status'           => $status,
+			'content_withheld' => self::WITHHELD,
+		];
+
+		if ($redirects !== []) {
+			$result['redirects_followed'] = array_map(static fn (string $u): string => mb_scrub($u, 'UTF-8'), $redirects);
+		}
+
+		return $result;
 	}
 
 	/**
@@ -838,7 +882,11 @@ final class FetchRenderedUrlTool extends AbstractTool
 	 * One GET, pinned to the checked address, never following a redirect,
 	 * reading at most MAX_BYTES.
 	 *
-	 * @return array{status:int,body:string,location:string,content_type:string,truncated:bool}
+	 * Without a Live Site URL the request carries a new FetchProof challenge.
+	 * Unless this Joomla answers it, the result is "withheld": the status and
+	 * nothing else, and the content isn't read.
+	 *
+	 * @return array{status:int,body:string,location:string,content_type:string,truncated:bool,withheld:bool}
 	 */
 	private function fetch(string $url, array $target, int $timeout): array
 	{
@@ -855,6 +903,21 @@ final class FetchRenderedUrlTool extends AbstractTool
 		$ip          = str_contains($target['ip'], ':') ? '[' . $target['ip'] . ']' : $target['ip'];
 		$ch          = curl_init($url);
 		$app         = Factory::getApplication();
+		$headers     = ['User-Agent: Mozilla/5.0 (cs-mcp-for-j fetch_rendered_url)'];
+		$needProof   = $this->liveSite() === '';
+		$secret      = (string) $app->get('secret', '');
+		$siteId      = FetchProof::siteId($app);
+		$challenge   = $needProof ? (string) FetchProof::challenge($secret, $siteId) : '';
+		$answers     = [];
+
+		if ($challenge !== '') {
+			$headers[] = FetchProof::REQUEST_HEADER . ': ' . $challenge;
+		}
+
+		// Without a secret there is no challenge, and nothing is proven.
+		$proven = static function () use ($needProof, $challenge, $secret, $siteId, &$answers): bool {
+			return !$needProof || FetchProof::verify($challenge, $answers, $secret, $siteId);
+		};
 
 		// Joomla's outbound proxy (Global Configuration → Server) is used only for
 		// the site's own Live Site URL: through a proxy the address can't be pinned.
@@ -899,9 +962,16 @@ final class FetchRenderedUrlTool extends AbstractTool
 			CURLOPT_PROTOCOLS      => CURLPROTO_HTTP | CURLPROTO_HTTPS,
 			CURLOPT_CONNECTTIMEOUT => min(10, $timeout),
 			CURLOPT_TIMEOUT        => $timeout,
-			CURLOPT_HTTPHEADER     => ['User-Agent: Mozilla/5.0 (cs-mcp-for-j fetch_rendered_url)'],
-			CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$location, &$contentType): int {
-				if (stripos($line, 'Location:') === 0) {
+			CURLOPT_HTTPHEADER     => $headers,
+			CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$location, &$contentType, &$answers): int {
+				if (str_starts_with($line, 'HTTP/')) {
+					// A new response (after "103 Early Hints"): only the last one counts.
+					$location    = '';
+					$contentType = '';
+					$answers     = [];
+				} elseif (stripos($line, FetchProof::RESPONSE_HEADER . ':') === 0) {
+					$answers[] = trim(substr($line, \strlen(FetchProof::RESPONSE_HEADER) + 1));
+				} elseif (stripos($line, 'Location:') === 0) {
 					$location = trim(substr($line, 9));
 				} elseif (stripos($line, 'Content-Type:') === 0) {
 					$contentType = trim(substr($line, 13));
@@ -909,7 +979,12 @@ final class FetchRenderedUrlTool extends AbstractTool
 
 				return \strlen($line);
 			},
-			CURLOPT_WRITEFUNCTION  => static function ($ch, string $chunk) use (&$body, &$truncated): int {
+			CURLOPT_WRITEFUNCTION  => static function ($ch, string $chunk) use (&$body, &$truncated, $proven): int {
+				// Not from this Joomla: stop here, its content isn't read.
+				if (!$proven()) {
+					return 0;
+				}
+
 				$room = self::MAX_BYTES - \strlen($body);
 
 				if (\strlen($chunk) > $room) {
@@ -935,7 +1010,10 @@ final class FetchRenderedUrlTool extends AbstractTool
 		$errno  = curl_errno($ch);
 		$status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
 
-		if ($errno !== 0 && !$truncated) {
+		// Decided by the headers, so an answer that breaks off changes nothing.
+		$withheld = $status > 0 && !$proven();
+
+		if ($errno !== 0 && !$truncated && !$withheld) {
 			// curl_strerror() names the kind of failure without the address or port.
 			// Without a Live Site URL the fetch goes straight to this server, which
 			// fails behind Cloudflare (Origin CA certificate, Flexible SSL) or a proxy
@@ -951,7 +1029,11 @@ final class FetchRenderedUrlTool extends AbstractTool
 			throw new \RuntimeException('Refusing the page: the connection did not go to the address that was checked.');
 		}
 
-		return ['status' => $status, 'body' => $body, 'location' => $location, 'content_type' => $contentType, 'truncated' => $truncated];
+		if ($withheld) {
+			return ['status' => $status, 'body' => '', 'location' => '', 'content_type' => '', 'truncated' => false, 'withheld' => true];
+		}
+
+		return ['status' => $status, 'body' => $body, 'location' => $location, 'content_type' => $contentType, 'truncated' => $truncated, 'withheld' => false];
 	}
 
 	/**

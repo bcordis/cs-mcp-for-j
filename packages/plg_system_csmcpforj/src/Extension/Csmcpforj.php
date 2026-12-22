@@ -21,6 +21,7 @@ use Cybersalt\Component\Csmcpforj\Administrator\Helper\MediaUploadLink;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\McpEndpointPath;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolRegistry;
+use Cybersalt\Plugin\System\Csmcpforj\Helper\FetchProof;
 use Cybersalt\Plugin\System\Csmcpforj\Helper\TokenOnPasswordChange;
 use Joomla\CMS\Plugin\CMSPlugin;
 use Joomla\Database\DatabaseAwareTrait;
@@ -570,6 +571,8 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
+		$this->answerFetchChallenge($app);
+
 		$uri = (string) $app->input->server->get('REQUEST_URI', '', 'string');
 
 		// OAuth (#36): the authorization-server endpoints and the well-known
@@ -1024,6 +1027,33 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 	public static function getBuiltinTools(): array
 	{
 		return self::BUILTIN_TOOLS;
+	}
+
+	/**
+	 * Tell fetch_rendered_url that this Joomla answered its request (see
+	 * FetchProof). Any application: the tool may fetch any public page.
+	 *
+	 * PHP's own header(), not the application's setHeader(): Joomla's page
+	 * cache stores the application's headers with the page, and this one is
+	 * for this request only. It is sent before routing, so it is also on a
+	 * page from Joomla's page cache, on the offline page and on a redirect.
+	 * Not on a response another plugin sends earlier in the same event (a
+	 * firewall block): that comes back without its content. This handler keeps
+	 * its normal place in the order, so such a plugin still goes first.
+	 */
+	private function answerFetchChallenge($app): void
+	{
+		if (!isset($_SERVER[FetchProof::SERVER_KEY]) || headers_sent()) {
+			return;
+		}
+
+		$answer = FetchProof::answer($_SERVER[FetchProof::SERVER_KEY], (string) $app->get('secret', ''), FetchProof::siteId($app));
+
+		if ($answer !== null) {
+			header(FetchProof::RESPONSE_HEADER . ': ' . $answer);
+			// nginx: don't keep this response in its cache.
+			header('X-Accel-Expires: 0');
+		}
 	}
 
 	/**

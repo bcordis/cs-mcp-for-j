@@ -19,6 +19,7 @@ $tests = [
 	'schemaorg-guard.php',
 	'own-options-test.php',
 	'fetch-guard.php',
+	'fetch-proof-test.php',
 	'mcp-endpoint-path-test.php',
 	'api-auth-route-test.php',
 	'fetch-live-test.php',

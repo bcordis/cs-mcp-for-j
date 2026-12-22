@@ -73,6 +73,7 @@ namespace {
 	require $admin . '/McpException.php';
 	require $admin . '/ToolResult.php';
 	require $admin . '/AbstractTool.php';
+	require dirname(__DIR__) . '/packages/plg_system_csmcpforj/src/Helper/FetchProof.php';
 	require $file;
 
 	use Cybersalt\Plugin\System\Csmcpforj\Tools\System\FetchRenderedUrlTool;
