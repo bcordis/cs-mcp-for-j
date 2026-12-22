@@ -258,6 +258,13 @@ foreach ($langs as $ini) {
 	}
 }
 
+// set_custom_field_value: unpublished fields and hidden field groups, as the edit screen.
+$s = src($tools . 'Fields/SetFieldValueTool.php');
+check(str_contains($s, "\$this->db->quoteName(['g.state', 'g.access'], ['group_state', 'group_access'])"), 'field value: loads the group state + access');
+check(str_contains($s, "(int) \$field['state'] !== 1"), 'field value: unpublished field refused');
+check(str_contains($s, "(int) \$field['group_state'] !== 1 || !in_array((int) \$field['group_access'], \$levels, true)"), 'field value: hidden group refused');
+check(strpos($s, "\$field['group_state'] !== 1") < strpos($s, '$this->requireCanEditFieldItem('), 'field value: checked before the item');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

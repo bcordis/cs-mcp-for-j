@@ -97,9 +97,11 @@ final class SetFieldValueTool extends AbstractTool
 
 		$field = $this->db->setQuery(
 			$this->db->getQuery(true)
-				->select($this->db->quoteName(['id', 'type', 'context', 'access', 'fieldparams']))
-				->from($this->db->quoteName('#__fields'))
-				->where($this->db->quoteName('id') . ' = ' . $fieldId)
+				->select($this->db->quoteName(['f.id', 'f.type', 'f.context', 'f.access', 'f.fieldparams', 'f.state', 'f.group_id']))
+				->select($this->db->quoteName(['g.state', 'g.access'], ['group_state', 'group_access']))
+				->from($this->db->quoteName('#__fields', 'f'))
+				->join('LEFT', $this->db->quoteName('#__fields_groups', 'g') . ' ON ' . $this->db->quoteName('g.id') . ' = ' . $this->db->quoteName('f.group_id'))
+				->where($this->db->quoteName('f.id') . ' = ' . $fieldId)
 		)->loadAssoc();
 		if (!$field) {
 			return ToolResult::error('Custom field ' . $fieldId . ' not found.');
@@ -122,6 +124,20 @@ final class SetFieldValueTool extends AbstractTool
 		if (!$actor->authorise('core.admin') && !in_array((int) $field['access'], array_map('intval', $actor->getAuthorisedViewLevels()), true)) {
 			return ToolResult::error('Permission denied: custom field ' . $fieldId . ' has an Access level your account cannot view, '
 				. 'so it is not on the edit screen for you. This is the same rule as in the Joomla admin.');
+		}
+
+		// The edit screen also leaves out unpublished fields, and fields in a
+		// field group that is unpublished or in an Access level the user can't
+		// view (FieldsModel's filters); Super Users are not limited here.
+		if (!$actor->authorise('core.admin')) {
+			$levels = array_map('intval', $actor->getAuthorisedViewLevels());
+			$inGroup = (int) $field['group_id'] > 0 && $field['group_state'] !== null;
+
+			if ((int) $field['state'] !== 1
+				|| ($inGroup && ((int) $field['group_state'] !== 1 || !in_array((int) $field['group_access'], $levels, true)))) {
+				return ToolResult::error('Permission denied: custom field ' . $fieldId . ' is unpublished, or its field group is unpublished '
+					. 'or has an Access level your account cannot view, so it is not on the edit screen for you. This is the same rule as in the Joomla admin.');
+			}
 		}
 
 		// The item must exist and the caller must be allowed to edit it.
