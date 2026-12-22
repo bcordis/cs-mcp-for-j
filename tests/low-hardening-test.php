@@ -161,6 +161,10 @@ $h = substr($s, (int) strpos($s, 'public function handle(mixed $message)'));
 check(strpos($h, 'count($message) > self::MAX_BATCH') < strpos($h, 'foreach ($message as $sub)'), 'Server: batch size checked before any message runs');
 check(str_contains($h, "\$message === [] || count(\$message) > self::MAX_BATCH"), 'Server: empty batch refused');
 
+// OAuth token check before sign-in: a database error means "not valid".
+$s = src($admin . 'OAuth/OAuthServer.php');
+check((bool) preg_match('/try \{\s*self::\$validated\[\$token\] = self::doValidate\(\$token\);\s*\} catch \(\\\\Throwable \$e\) \{\s*self::\$rejections\[[^\]]+\] = [^;]+;\s*self::\$validated\[\$token\] = null;/', $s), 'validateAccessToken catches failures and rejects');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

@@ -1861,7 +1861,15 @@ final class OAuthServer
 			return self::$validated[$token];
 		}
 
-		self::$validated[$token] = self::doValidate($token);
+		// This runs before sign-in, for anyone who sends a Bearer token. A
+		// database without the OAuth tables (or any other failure) must answer
+		// "not valid", never an error page that could show the query.
+		try {
+			self::$validated[$token] = self::doValidate($token);
+		} catch (\Throwable $e) {
+			self::$rejections[hash('sha256', $token)] = 'The token could not be checked (database error).';
+			self::$validated[$token] = null;
+		}
 
 		return self::$validated[$token];
 	}
