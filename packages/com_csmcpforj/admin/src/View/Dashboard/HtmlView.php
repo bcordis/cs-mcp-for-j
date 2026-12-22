@@ -14,6 +14,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\View\Dashboard;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\FirewallHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\OAuthDiagnostics;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\OptionsLink;
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\RestrictedStatus;
 use Cybersalt\Component\Csmcpforj\Administrator\Integrity\IntegrityCheck;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
@@ -259,6 +260,14 @@ final class HtmlView extends BaseHtmlView
 		}
 
 		$this->integrityAlert .= $this->addonIntegrityAlerts();
+
+		// #79: which restricted-tools switches are on, and when each switches
+		// itself off. Shown with the other alerts at the top (already escaped).
+		try {
+			$this->integrityAlert .= RestrictedStatus::render(OptionsLink::url('restricted'));
+		} catch (\Throwable $e) {
+			// The Dashboard must still open.
+		}
 
 		$this->buildToolGroups();
 		$this->mcpConfigJson   = $this->buildMcpConfigJson();
