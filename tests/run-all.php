@@ -21,6 +21,7 @@ $tests = [
 	'fetch-guard.php',
 	'restricted-timer-test.php',
 	'api-save-guard-test.php',
+	'oauth-diagnostics-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

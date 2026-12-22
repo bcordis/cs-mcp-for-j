@@ -573,6 +573,12 @@ HTMLHelper::_('bootstrap.modal');
 						<?php echo Text::_('COM_CSMCPFORJ_CHECK_BTN'); ?>
 					</button>
 					<ul class="list-unstyled small mt-2 mb-0" id="csmcpforj-check-results" aria-live="polite"></ul>
+					<?php // Diagnostics (2.19.0): core.admin only (Super Users, Configure ACL & Options), it lists every user's apps. ?>
+					<?php if (\Joomla\CMS\Factory::getApplication()->getIdentity()->authorise('core.admin', 'com_csmcpforj')) : ?>
+						<p class="small mt-2 mb-0">
+							<a href="<?php echo \Joomla\CMS\Router\Route::_('index.php?option=com_csmcpforj&view=diagnostics'); ?>"><?php echo Text::_('COM_CSMCPFORJ_DIAG_DASHBOARD_LINK'); ?></a>
+						</p>
+					<?php endif; ?>
 				</div>
 			</div>
 

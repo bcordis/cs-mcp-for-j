@@ -14,6 +14,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Extension;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\PermissionHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\ProActivationHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\ProParamsGuard;
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\AuthHeaderCheck;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\PasswordChange;
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ApiSaveGuard;
@@ -648,6 +649,19 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 
 		$method = strtoupper((string) $app->input->server->get('REQUEST_METHOD', 'GET', 'string'));
 
+		// HEADER CHECK (2.19.0): the connection check and the Diagnostics page
+		// ask whether the host passes the Authorization header on to PHP. The
+		// answer holds only yes/no facts about this request's own headers.
+		if (class_exists(AuthHeaderCheck::class) && AuthHeaderCheck::isRequest($_GET, $method)) {
+			http_response_code(200);
+			header('Content-Type: application/json; charset=utf-8');
+			header('Cache-Control: no-store');
+			echo json_encode(AuthHeaderCheck::answer($_SERVER, $_GET), JSON_UNESCAPED_SLASHES);
+			$app->close();
+
+			return;
+		}
+
 		// OAUTH (#36). Only when the site has switched OAuth on; with it off
 		// this block does nothing and API tokens behave exactly as before.
 		if (OAuthServer::isEnabled()) {
@@ -660,6 +674,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 					// Expired, revoked or unknown: say so in the challenge so
 					// the client refreshes or sends the user to sign in again.
 					ActivityLog::warning('auth', 'auth.token', 'OAuth access token refused at the MCP endpoint: ' . OAuthServer::rejectionReason($bearer), [
+						'user_id' => OAuthServer::rejectionUserId($bearer),
 						'details' => ['http_method' => $method, 'answer' => '401 invalid_token'],
 					]);
 					$this->sendOAuthChallenge($app, 'invalid_token', 'The access token is invalid or has expired.');
