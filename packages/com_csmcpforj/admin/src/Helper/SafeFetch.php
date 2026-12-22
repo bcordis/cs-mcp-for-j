@@ -74,25 +74,7 @@ final class SafeFetch
 
 		$host = strtolower((string) $parts['host']);
 		$bare = trim($host, '[]');
-		$ips  = filter_var($bare, FILTER_VALIDATE_IP) ? [$bare] : (@gethostbynamel($host) ?: []);
-
-		if (!filter_var($bare, FILTER_VALIDATE_IP)) {
-			foreach (@dns_get_record($host, DNS_AAAA) ?: [] as $record) {
-				if (!empty($record['ipv6'])) {
-					$ips[] = (string) $record['ipv6'];
-				}
-			}
-		}
-
-		if ($ips === []) {
-			throw new \RuntimeException('the host name ' . $host . ' does not resolve.');
-		}
-
-		foreach ($ips as $ip) {
-			if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) === false || self::isTranslatedAddress($ip)) {
-				throw new \RuntimeException('the host name resolves to a private or reserved address, which this site will not download from.');
-			}
-		}
+		$ips  = self::publicAddresses($host);
 
 		$pin      = str_contains($ips[0], ':') ? '[' . $ips[0] . ']' : $ips[0];
 		$body     = '';
@@ -185,6 +167,42 @@ final class SafeFetch
 		}
 
 		return '';
+	}
+
+	/**
+	 * Every address a host name resolves to, refused unless all are public
+	 * (no private, loopback, link-local, reserved or translated ranges).
+	 * Also used by install_extension before Joomla downloads a package.
+	 *
+	 * @return string[]
+	 *
+	 * @throws \RuntimeException with a message fit for the AI app
+	 */
+	public static function publicAddresses(string $host): array
+	{
+		$host = strtolower($host);
+		$bare = trim($host, '[]');
+		$ips  = filter_var($bare, FILTER_VALIDATE_IP) ? [$bare] : (@gethostbynamel($host) ?: []);
+
+		if (!filter_var($bare, FILTER_VALIDATE_IP)) {
+			foreach (@dns_get_record($host, DNS_AAAA) ?: [] as $record) {
+				if (!empty($record['ipv6'])) {
+					$ips[] = (string) $record['ipv6'];
+				}
+			}
+		}
+
+		if ($ips === []) {
+			throw new \RuntimeException('the host name ' . $host . ' does not resolve.');
+		}
+
+		foreach ($ips as $ip) {
+			if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) === false || self::isTranslatedAddress($ip)) {
+				throw new \RuntimeException('the host name resolves to a private or reserved address, which this site will not download from.');
+			}
+		}
+
+		return $ips;
 	}
 
 	/** Same check as OAuthServer: NAT64, 6to4 and site-local IPv6 ranges. */

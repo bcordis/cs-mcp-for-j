@@ -63,6 +63,28 @@ foreach ([
 	check(strpos($run, 'requireCoreAction') < strpos($run, '$this->db') || !str_contains($run, '$this->db'), "$file checks first");
 }
 
+// install_extension: https only, public hosts only (SafeFetch::publicAddresses()).
+if (!defined('_JEXEC')) {
+	define('_JEXEC', 1);
+}
+require_once $root . '/' . $admin . 'Helper/SafeFetch.php';
+$sf = \Cybersalt\Component\Csmcpforj\Administrator\Helper\SafeFetch::class;
+foreach (['127.0.0.1', '10.1.2.3', '192.168.0.1', '169.254.169.254', '[::1]', '0.0.0.0', '[64:ff9b::a00:1]'] as $h) {
+	$refused = false;
+	try {
+		$sf::publicAddresses($h);
+	} catch (\RuntimeException $e) {
+		$refused = true;
+	}
+	check($refused, "publicAddresses refuses $h");
+}
+check($sf::publicAddresses('8.8.8.8') === ['8.8.8.8'], 'publicAddresses keeps a public IP');
+$s = src($tools . 'Extensions/InstallExtensionTool.php');
+check(str_contains($s, "\$scheme !== 'https'"), 'install_extension: https only');
+check(str_contains($s, 'SafeFetch::publicAddresses('), 'install_extension: public host check');
+check(strpos($s, 'SafeFetch::publicAddresses(') < strpos($s, 'InstallerHelper::downloadPackage('), 'install_extension: host checked before download');
+check(str_contains(src($admin . 'Helper/SafeFetch.php'), '$ips  = self::publicAddresses($host);'), 'SafeFetch downloads use the same check');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
