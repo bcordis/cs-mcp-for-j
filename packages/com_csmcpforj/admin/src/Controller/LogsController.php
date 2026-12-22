@@ -30,9 +30,6 @@ final class LogsController extends BaseController
 {
 	private const VIEW_URL = 'index.php?option=com_csmcpforj&view=logs';
 
-	/** Log events (LIKE patterns) that only a Super User may delete. */
-	private const AUDIT_EVENTS = ['auth.protection%', 'protections.%'];
-
 	public function dump(): void
 	{
 		$this->checkToken('get');
@@ -109,7 +106,7 @@ final class LogsController extends BaseController
 		// The record of protection changes and refused attempts is the audit
 		// trail for the people it names: only a Super User removes it.
 		if (!self::isSuperUser()) {
-			foreach (self::AUDIT_EVENTS as $pattern) {
+			foreach (ActivityLog::AUDIT_EVENTS as $pattern) {
 				$query->where($db->quoteName('event') . ' NOT LIKE ' . $db->quote($pattern));
 			}
 		}

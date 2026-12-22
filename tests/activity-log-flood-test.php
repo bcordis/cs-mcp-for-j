@@ -117,6 +117,12 @@ namespace {
 
 		private function matches(object $row, string $cond): bool
 		{
+			if (preg_match("/^`(\\w+)` NOT LIKE '(.*)'$/", $cond, $m)) {
+				$re = '/^' . str_replace(['%', '_'], ['.*', '.'], preg_quote(str_replace("''", "'", $m[2]), '/')) . '$/s';
+
+				return preg_match($re, (string) $row->{$m[1]}) !== 1;
+			}
+
 			if (!preg_match("/^`(\\w+)` (>=|<=|=|<|IN) (.+)$/", $cond, $m)) {
 				throw new \RuntimeException('Fake DB cannot read: ' . $cond);
 			}
@@ -306,6 +312,21 @@ namespace {
 	$check(count($db->rows) === $max, 'purge: down to MAX_ROWS, third case');
 	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 0)) === 0, 'purge: anonymous rows gone before any row with a user');
 	$check(min(array_keys($db->rows)) === 501, 'purge: then the oldest rows of any kind');
+
+	// The protection audit trail is never evicted by volume.
+	$db = new FakeDb();
+	$make($db, 5, 7, 'warning');
+	foreach ($db->rows as $r) {
+		$r->event = 'auth.protection_kept';
+	}
+	$make($db, 3, 7, 'warning');
+	foreach (array_slice($db->rows, 5, null, true) as $r) {
+		$r->event = 'protections.api_refused';
+	}
+	$make($db, 20500, 5, 'success');
+	ActivityLog::purge($db);
+	$check(count(array_filter($db->rows, static fn ($r) => $r->event !== 'e')) === 8, 'purge: protection audit rows survive the row cap');
+	$check(count($db->rows) === $max, 'purge: the cap is reached by removing other rows');
 
 	$db = new FakeDb();
 	$make($db, 100, 0, 'info');

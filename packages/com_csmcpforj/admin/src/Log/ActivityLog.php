@@ -58,6 +58,13 @@ final class ActivityLog
 	/** Hard cap on rows kept, whatever the retention setting. */
 	private const MAX_ROWS = 20000;
 
+	/**
+	 * Events (LIKE patterns) of the protection audit trail: protection
+	 * changes and refused attempts. Only a Super User deletes them
+	 * (LogsController), and the row cap does not evict them.
+	 */
+	public const AUDIT_EVENTS = ['auth.protection%', 'protections.%'];
+
 	/** Roughly one write in this many also purges old rows. */
 	private const PURGE_ONE_IN = 50;
 
@@ -358,6 +365,12 @@ final class ActivityLog
 				if ($statuses !== null) {
 					$query->where($db->quoteName('user_id') . ' = 0')
 						->where($db->quoteName('status') . ' IN (' . implode(',', array_map([$db, 'quote'], $statuses)) . ')');
+				} else {
+					// The protection audit trail is not pushed out by volume: a flood
+					// of ordinary calls must not erase the record of who changed what.
+					foreach (self::AUDIT_EVENTS as $pattern) {
+						$query->where($db->quoteName('event') . ' NOT LIKE ' . $db->quote($pattern));
+					}
 				}
 
 				return $query;

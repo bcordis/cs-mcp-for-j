@@ -228,9 +228,9 @@ check(substr_count($s, 'strlen($uri) > self::MAX_REDIRECT_URI_LENGTH') === 2, 'r
 
 // Logs: the protection audit trail is deleted / cleared by Super Users only.
 $s = src($admin . 'Controller/LogsController.php');
-check(str_contains($s, "private const AUDIT_EVENTS = ['auth.protection%', 'protections.%'];"), 'logs: audit event patterns');
+check(str_contains(src($admin . 'Log/ActivityLog.php'), "public const AUDIT_EVENTS = ['auth.protection%', 'protections.%'];"), 'logs: audit event patterns');
 $d = substr($s, (int) strpos($s, 'public function delete()'), 2500);
-check((bool) preg_match("/if \\(!self::isSuperUser\\(\\)\\) \\{\\s*foreach \\(self::AUDIT_EVENTS as \\\$pattern\\) \\{\\s*\\\$query->where\\(\\\$db->quoteName\\('event'\\) \\. ' NOT LIKE '/", $d), 'logs: delete keeps audit rows for non-Super Users');
+check((bool) preg_match("/if \\(!self::isSuperUser\\(\\)\\) \\{\\s*foreach \\(ActivityLog::AUDIT_EVENTS as \\\$pattern\\) \\{\\s*\\\$query->where\\(\\\$db->quoteName\\('event'\\) \\. ' NOT LIKE '/", $d), 'logs: delete keeps audit rows for non-Super Users');
 check(before($d, 'AUDIT_EVENTS', '->execute()'), 'logs: audit filter added before the delete runs');
 $p = substr($s, (int) strpos($s, 'public function purge()'), 900);
 check(str_contains($p, 'if (!self::isSuperUser()) {') && before($p, 'isSuperUser', 'TRUNCATE'), 'logs: Clear All needs a Super User');
