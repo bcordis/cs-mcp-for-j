@@ -206,6 +206,12 @@ foreach (['title' => 'Hello', 'author' => 'Jane', 'created_by_alias' => 'J', 'po
 	check($r[$k] === $v, "log keeps $k");
 }
 
+// Support form: log rows attached only when ticked, and masked.
+$s = src('packages/com_csmcpforj/admin/tmpl/support/default.php');
+check(str_contains($s, 'name="support_attach_log" value="1">'), 'support: attach-log box unticked by default');
+$s = src($admin . 'Controller/SupportController.php');
+check(str_contains($s, 'ConnectionDiagnostics::scrub($logs->getTextDump('), 'support: attached rows masked');
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";

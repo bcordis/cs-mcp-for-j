@@ -11,6 +11,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\ConnectionDiagnostics;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\ProActivationHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\SupportDetails;
 use Joomla\CMS\Factory;
@@ -146,9 +147,11 @@ final class SupportController extends BaseController
 
 				$emailBody .= "\n" . str_repeat('-', 60) . "\n\n" . ($problems === []
 					? "Activity log: no warnings or errors in the last 7 days.\n"
-					: mb_substr($logs->getTextDump($problems, 'Activity log: recent warnings and errors (newest first, up to 25, last 7 days)'), 0, 40000));
+					// The rows can hold other users' e-mail and IP addresses and token-
+					// shaped text: masked before they leave the site.
+					: mb_substr(ConnectionDiagnostics::scrub($logs->getTextDump($problems, 'Activity log: recent warnings and errors (newest first, up to 25, last 7 days)')), 0, 40000));
 			} catch (\Throwable $e) {
-				$emailBody .= "\nActivity log: could not be read (" . $e->getMessage() . ")\n";
+				$emailBody .= "\nActivity log: could not be read (" . ConnectionDiagnostics::scrub($e->getMessage()) . ")\n";
 			}
 		}
 
