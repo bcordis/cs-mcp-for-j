@@ -84,6 +84,15 @@ check(McpEndpointPath::paths('/sub') === ['/sub/api/index.php/v1/mcp', '/sub/api
 check(McpEndpointPath::normalise('/a//b/?q=1') === '/a/b', 'normalise strips query, collapses slashes, strips one trailing slash');
 check(McpEndpointPath::normalise('/') === '/', 'normalise keeps the bare root');
 
+// 4. siteBaseFromApiBase(): only the API folder itself is removed.
+check(McpEndpointPath::siteBaseFromApiBase('/api') === '', 'API base at the root');
+check(McpEndpointPath::siteBaseFromApiBase('/api/') === '', 'API base at the root, trailing slash');
+check(McpEndpointPath::siteBaseFromApiBase('/sub/api') === '/sub', 'API base in a subfolder');
+check(McpEndpointPath::siteBaseFromApiBase('/apidemo/api') === '/apidemo', 'a folder whose name starts with api keeps its name');
+check(McpEndpointPath::siteBaseFromApiBase('/my/api/site/api') === '/my/api/site', 'only the last /api is removed');
+check($yes('/apidemo/api/index.php/v1/mcp', McpEndpointPath::siteBaseFromApiBase('/apidemo/api')), 'endpoint of a site in /apidemo');
+check(!$yes('/demo/api/index.php/v1/mcp', McpEndpointPath::siteBaseFromApiBase('/apidemo/api')), 'not another folder\'s endpoint');
+
 echo "mcp-endpoint-path: $pass passed, $fail failed\n";
 
 exit($fail === 0 ? 0 : 1);

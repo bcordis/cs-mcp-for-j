@@ -47,6 +47,17 @@ final class McpEndpointPath
 		];
 	}
 
+	/**
+	 * The site's base path from the API application's base path
+	 * (Uri::base(true), e.g. "/sub/api"): only the last "/api" is the API
+	 * folder. (Uri::root(true) in the API application removes every "/api",
+	 * which breaks a site in a folder such as "/apidemo".)
+	 */
+	public static function siteBaseFromApiBase(string $apiBase): string
+	{
+		return (string) preg_replace('#/api$#i', '', rtrim($apiBase, '/'));
+	}
+
 	/** Does $requestUri (REQUEST_URI, or a full URL) address the MCP endpoint of the site at $basePath? */
 	public static function matches(string $requestUri, string $basePath): bool
 	{

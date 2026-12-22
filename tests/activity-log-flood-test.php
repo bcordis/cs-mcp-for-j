@@ -215,7 +215,7 @@ namespace {
 	$check(ActivityLog::throttle($limit + 5, $limit) === 'skip', 'over the limit skipped');
 	$check(ActivityLog::isAnonymous((object) ['user_id' => 0, 'client_id' => '']), 'no user, no app: anonymous');
 	$check(!ActivityLog::isAnonymous((object) ['user_id' => 7, 'client_id' => '']), 'user: not anonymous');
-	$check(!ActivityLog::isAnonymous((object) ['user_id' => 0, 'client_id' => 'abc']), 'app: not anonymous');
+	$check(ActivityLog::isAnonymous((object) ['user_id' => 0, 'client_id' => 'abc']), 'an app with no signed-in user: anonymous (anyone can register an app)');
 
 	// 2. write() throttling.
 	$db          = new FakeDb();
@@ -248,7 +248,7 @@ namespace {
 	}
 
 	$check($count(static fn ($r) => $r->event === 'mcp.call') === $limit + 10, 'entries with a user are never throttled');
-	$check($count(static fn ($r) => $r->client_id === 'app-1') === $limit + 10, 'entries with an app are never throttled');
+	$check($count(static fn ($r) => $r->client_id === 'app-1') === 0, 'entries with an app but no user share the anonymous allowance');
 
 	foreach ($db->rows as $row) {
 		if ($row->event === 'oauth.discovery' && $row->client_id === '') {
@@ -281,10 +281,10 @@ namespace {
 
 	$check(count($db->rows) === $max, 'purge: down to MAX_ROWS (got ' . count($db->rows) . ')');
 	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 5)) === 3500, 'purge: every entry with a user kept');
-	$check(count(array_filter($db->rows, static fn ($r) => $r->client_id === 'app-1')) === 200, 'purge: every entry with an app kept');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->client_id === 'app-1')) === 0, 'purge: entries with an app but no user go with the anonymous ones (oldest first)');
 	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 0 && $r->client_id === '' && $r->status === 'warning')) === 300, 'purge: anonymous warnings kept while anonymous info rows remain');
-	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 0 && $r->client_id === '' && $r->status === 'info')) === 16000, 'purge: oldest anonymous info rows removed');
-	$check(min(array_keys(array_filter($db->rows, static fn ($r) => $r->status === 'info'))) === 6001, 'purge: the oldest anonymous info rows are the ones removed');
+	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 0 && $r->client_id === '' && $r->status === 'info')) === 16200, 'purge: oldest anonymous info rows removed');
+	$check(min(array_keys(array_filter($db->rows, static fn ($r) => $r->status === 'info'))) === 5801, 'purge: the oldest anonymous info rows are the ones removed');
 
 	// Anonymous info rows run out: anonymous warnings go next, then the oldest of any kind.
 	$db = new FakeDb();

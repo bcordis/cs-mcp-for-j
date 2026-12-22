@@ -130,6 +130,23 @@ $check('plugin logs kept keys', str_contains($plugin, "'auth.protection_kept'"))
 $check('plugin logs Super User changes', str_contains($plugin, "'auth.protection_changed'"));
 $check('plugin drops posted Permissions', str_contains($plugin, '$this->guardPermissionsPost();'));
 
+// Order in onExtensionBeforeSave: a non-Super User's protections go back
+// BEFORE the restricted-tools clocks read the switches; a Super User's
+// changes are logged after every other guard.
+$save = substr($plugin, (int) strpos($plugin, 'public function onExtensionBeforeSave'));
+$save = substr($save, 0, (int) strpos($save, 'private function guardProtectionKeys'));
+$first = strpos($save, "if (!\$isSuper) {\r\n\t\t\t\$this->guardProtectionKeys(\$table, \$user);") ?: strpos($save, "if (!\$isSuper) {\n\t\t\t\$this->guardProtectionKeys(\$table, \$user);");
+$timer = strpos($save, 'RestrictedSwitchWatch::beforeSave(');
+$last  = strrpos($save, 'if ($isSuper) {');
+$check('non-Super User guard runs before the restricted timer', $first !== false && $timer !== false && $first < $timer);
+$check('Super User changes logged after the other guards', $last !== false && $last > (int) strpos($save, 'ProParamsGuard::protectTable('));
+
+// The Permissions guard doesn't depend on how the save task is spelled.
+$perm = substr($plugin, (int) strpos($plugin, 'private function guardPermissionsPost'));
+$perm = substr($perm, 0, (int) strpos($perm, "\$user = \$app->getIdentity();"));
+$check('Permissions guard: any task name', !str_contains($perm, 'component.apply') && !str_contains($perm, "getCmd('task')"));
+$check('Permissions guard: option and component compared in lower case', str_contains($perm, "strtolower((string) \$app->input->getCmd('option'))") && str_contains($perm, "strtolower((string) \$app->input->getCmd('component'))"));
+
 echo "protected-options-test: $pass passed, $fail failed\n";
 
 exit($fail === 0 ? 0 : 1);

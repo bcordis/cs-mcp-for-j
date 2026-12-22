@@ -37,15 +37,16 @@ use Joomla\Utilities\IpHelper;
  * authorization server), auth (credentials arriving at the MCP endpoint),
  * mcp (JSON-RPC traffic and tool calls).
  *
- * Anonymous entries (no signed-in user and no OAuth app: discovery, refused
- * registrations, the 401 challenge, ...) can be caused by anyone, so they
+ * Anonymous entries (no signed-in user: discovery, registrations, refused
+ * token requests, the 401 challenge, ...) can be caused by anyone, so they
  * must never crowd out the record of what signed-in accounts did:
  *   - at most ANON_PER_HOUR of them per event, status and address in an
  *     hour; the last one written says that further ones are not logged;
  *   - when the log is over MAX_ROWS, purge() removes the oldest anonymous
  *     info/success rows first, then the oldest anonymous warning/error rows,
  *     and only then the oldest rows of any kind, so the cap never removes an
- *     entry with a user or an app on it while an anonymous one is left.
+ *     entry with a user on it while an anonymous one is left. An OAuth app
+ *     on an entry doesn't make it signed in: anyone can register an app.
  */
 final class ActivityLog
 {
@@ -263,10 +264,10 @@ final class ActivityLog
 		}
 	}
 
-	/** An entry with no signed-in user and no OAuth app on it: anyone can cause one. */
+	/** An entry with no signed-in user on it: anyone can cause one (an app's id alone doesn't count, as anyone may register an app). */
 	public static function isAnonymous(object $row): bool
 	{
-		return (int) ($row->user_id ?? 0) === 0 && (string) ($row->client_id ?? '') === '';
+		return (int) ($row->user_id ?? 0) === 0;
 	}
 
 	/**
@@ -294,7 +295,6 @@ final class ActivityLog
 			->where($db->quoteName('status') . ' = ' . $db->quote($row->status))
 			->where($db->quoteName('ip') . ' = ' . $db->quote($row->ip))
 			->where($db->quoteName('user_id') . ' = 0')
-			->where($db->quoteName('client_id') . ' = ' . $db->quote(''))
 			->setLimit(self::ANON_PER_HOUR);
 
 		return \count($db->setQuery($query)->loadColumn() ?: []);
@@ -332,7 +332,6 @@ final class ActivityLog
 			$ofKind = static function ($query) use ($db, $statuses) {
 				if ($statuses !== null) {
 					$query->where($db->quoteName('user_id') . ' = 0')
-						->where($db->quoteName('client_id') . ' = ' . $db->quote(''))
 						->where($db->quoteName('status') . ' IN (' . implode(',', array_map([$db, 'quote'], $statuses)) . ')');
 				}
 

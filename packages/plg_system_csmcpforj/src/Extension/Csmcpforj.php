@@ -623,7 +623,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 		// endpoint path (McpEndpointPath). The query string never counts, so no
 		// other API address gets the handling below.
 		if (!$app->isClient('api') || $uri === '' || !class_exists(McpEndpointPath::class)
-			|| !McpEndpointPath::matches($uri, \Joomla\CMS\Uri\Uri::root(true))) {
+			|| !McpEndpointPath::matches($uri, McpEndpointPath::siteBaseFromApiBase(\Joomla\CMS\Uri\Uri::base(true)))) {
 			return;
 		}
 
@@ -1004,8 +1004,20 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
+		$user    = $this->getApplication()?->getIdentity();
+		$isSuper = $user !== null && empty($user->guest) && $user->authorise('core.admin');
+
+		// Someone who is not a Super User: the stored protections go back
+		// first, so the restricted-tools clocks below see the switches as
+		// they really stay (no clock restarted, no "switched on" for a
+		// change that is then kept as stored). A Super User's changes are
+		// logged at the end, once every guard has run.
+		if (!$isSuper) {
+			$this->guardProtectionKeys($table, $user);
+		}
+
 		// #79: keep or start the restricted-tools switches' clocks. The keys
-		// are independent of ProParamsGuard's, so this runs first and a
+		// are independent of ProParamsGuard's, so this runs before it and a
 		// failure there can't skip it.
 		try {
 			RestrictedSwitchWatch::beforeSave($table, $this->getApplication());
@@ -1051,8 +1063,6 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			}
 		}
 
-		$user = $this->getApplication()?->getIdentity();
-
 		try {
 			$changed = class_exists(ProParamsGuard::class) ? ProParamsGuard::protectTable($table) : [];
 		} catch (\Throwable $e) {
@@ -1066,7 +1076,9 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			]);
 		}
 
-		$this->guardProtectionKeys($table, $user);
+		if ($isSuper) {
+			$this->guardProtectionKeys($table, $user);
+		}
 	}
 
 	/**
@@ -1116,16 +1128,17 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 	 * com_config stores the Permissions tab (asset rules) BEFORE
 	 * onExtensionBeforeSave, so the guard above can't keep them. Drop the
 	 * posted rules from the request instead, when someone who is not a Super
-	 * User saves MCP for J's Options in the administrator.
+	 * User saves MCP for J's Options in the administrator. Any com_config
+	 * request for MCP for J counts, whatever its task is called (Joomla
+	 * accepts several spellings of the same save).
 	 */
 	private function guardPermissionsPost(): void
 	{
 		$app = $this->getApplication();
 
 		if ($app === null || !$app->isClient('administrator')
-			|| $app->input->getCmd('option') !== 'com_config'
-			|| $app->input->getCmd('component') !== ProtectedOptionsGuard::COMPONENT
-			|| !\in_array($app->input->getCmd('task'), ['component.apply', 'component.save'], true)) {
+			|| strtolower((string) $app->input->getCmd('option')) !== 'com_config'
+			|| strtolower((string) $app->input->getCmd('component')) !== ProtectedOptionsGuard::COMPONENT) {
 			return;
 		}
 
