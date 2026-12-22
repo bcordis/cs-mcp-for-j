@@ -34,6 +34,7 @@ $tests = [
 	'field-value-safety-test.php',
 	'schema-acl-test.php',
 	'read-access-test.php',
+	'privilege-guard-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Permissions;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\PrivilegeGuard;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\Access\Rules;
@@ -25,7 +26,10 @@ use Joomla\CMS\User\User;
  *
  * Refuses one specific footgun: setting core.admin Denied for Super Users
  * (group 8 by default) on the root.1 asset would lock everyone out of the
- * site. Other dangerous combinations are allowed because Joomla itself
+ * site. Granting site-wide admin rights on root.1 (core.admin, core.manage,
+ * admin and API login) to any group, or anything on root.1 to Public, Guest
+ * or Registered, is refused too (Security\PrivilegeGuard): those are done in
+ * the Joomla admin. Other combinations are allowed because Joomla itself
  * allows them — be deliberate.
  */
 final class SetComponentPermissionTool extends AbstractTool
@@ -39,7 +43,9 @@ final class SetComponentPermissionTool extends AbstractTool
 			. '"core.manage", "core.options"), value (1=Allowed, 0=Denied, null=Inherited — '
 			. 'pass JSON null to clear the explicit setting and let the parent asset decide). '
 			. 'Use list_component_permissions first to see the current state and discover the '
-			. 'permission names this component supports.';
+			. 'permission names this component supports. On root.1, granting core.admin, core.manage, '
+			. 'core.login.admin, core.login.api or core.api to any group, or any right to Public, Guest or '
+			. 'Registered, is refused: a Super User does that in the Joomla admin. Super Users only.';
 	}
 
 	public function getInputSchema(): array
@@ -107,6 +113,20 @@ final class SetComponentPermissionTool extends AbstractTool
 		}
 
 		$before = $rules[$permission][$groupId] ?? null;
+
+		// Site-wide admin rights, and rights for every visitor, are granted
+		// by a person in the Joomla admin, not over MCP.
+		$refusal = PrivilegeGuard::permissionRefusal(
+			$component,
+			$groupId,
+			$permission,
+			$value === null ? null : (int) $value,
+			$before === null ? null : (int) $before
+		);
+
+		if ($refusal !== null) {
+			return ToolResult::error($refusal);
+		}
 
 		if ($value === null) {
 			if (isset($rules[$permission])) {

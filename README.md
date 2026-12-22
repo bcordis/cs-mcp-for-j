@@ -385,7 +385,7 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 | Tool | Access | What it does |
 |---|---|---|
 | `list_component_permissions` | read | Return the ACL state for a component or the root asset. |
-| `set_component_permission` | write (Super User) | Set one ACL cell on a component or the root asset. |
+| `set_component_permission` | write (Super User) | Set one ACL cell on a component or the root asset. Granting core.admin, core.manage, admin or API login on root.1 to any group, or any right on root.1 to Public, Guest or Registered, is refused (done in the Joomla admin). |
 | `set_item_permission` | write (Configure ACL & Options) | The Permissions tab of one article, category, module, custom field or field group: see it, or set one cell. |
 
 ### Extensions and plugins (13)
@@ -399,8 +399,8 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 | `uninstall_extension` | write (Super User, restricted) | Uninstall extensions as Extensions → Manage does, several in a safe order. Only while switched on under Options → Restricted tools, and only with confirm: true. |
 | `list_extensions` | read | List installed extensions of any type (component, plugin, module, template, library, package, language, file). |
 | `list_plugins` | read | List installed plugins, optionally filtered by group (system, content, authentication, etc.) and enabled state. |
-| `set_component_params` | write (Super User) | Change a component's Options; only the keys you pass change. Permissions, Global Configuration (see `set_global_configuration`), MCP for J's own options and Joomla Update's update source are refused. |
-| `set_extension_enabled` | write (Super User) | Enable or disable an installed extension by extension_id. |
+| `set_component_params` | write (Super User) | Change a component's Options; only the keys you pass change. Permissions, Global Configuration (see `set_global_configuration`), MCP for J's own options and Joomla Update's update source are refused, and so is putting new users or guests in a group with administrator rights (com_users). |
+| `set_extension_enabled` | write (Super User) | Enable or disable an installed extension by extension_id. Authentication, two-factor and action log plugins are never switched off through MCP. |
 | `set_plugin_params` | write (Super User) | Modify a Joomla plugin's params (its Options screen settings). |
 | `discover_extensions` | write | Extensions → Discover: extensions whose files are on the server but aren't installed; refresh: true scans again. |
 | `install_discovered_extensions` | write (Super User, restricted) | Install discovered extensions, with their own install scripts. Only while "Install extensions" is switched on. |

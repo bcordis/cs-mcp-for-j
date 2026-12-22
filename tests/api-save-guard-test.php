@@ -284,7 +284,9 @@ $check('wiring: API guard not swallowed by a catch', substr_count($segment, 'try
 
 // set_plugin_params' own-plugin refusal ignores case (the database does).
 $spp = (string) file_get_contents($root . '/packages/plg_system_csmcpforj/src/Tools/Extensions/SetPluginParamsTool.php');
-$check('set_plugin_params: own-plugin check is case-insensitive', str_contains($spp, "in_array(strtolower(\$folder), ['system', 'webservices', 'api-authentication'], true) && strtolower(\$element) === 'csmcpforj'"));
+$check('set_plugin_params: own-plugin check is case-insensitive', str_contains($spp, "\$folder  = PrivilegeGuard::name(\$this->requireString(\$arguments, 'folder'));")
+	&& str_contains($spp, "\$element = PrivilegeGuard::name(\$this->requireString(\$arguments, 'element'));")
+	&& str_contains($spp, "(in_array(\$foundFolder, self::OWN_FOLDERS, true) && \$foundElement === 'csmcpforj')"));
 // The permissions refusal logs only requests with a credential, once a minute.
 $check('wiring: permissions refusal log throttled', str_contains($plugin, "HTTP_X_JOOMLA_TOKEN") && str_contains($plugin, "time() - 60"));
 // --- 6. API save before the Options were ever saved (rc2) ----------------------------

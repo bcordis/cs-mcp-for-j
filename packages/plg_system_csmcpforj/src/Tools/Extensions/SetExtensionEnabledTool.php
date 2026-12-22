@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Extensions;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\PrivilegeGuard;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Factory;
 use Joomla\CMS\User\User;
@@ -28,7 +29,8 @@ use Joomla\CMS\User\User;
  *   disabled.
  *
  * On top of that, a short deny-list stops disabling the pieces that would cut
- * off this MCP connection or the admin login.
+ * off this MCP connection or the admin login, and sign-in, two-factor and
+ * action log plugins are never switched off through MCP (PrivilegeGuard).
  */
 final class SetExtensionEnabledTool extends AbstractTool
 {
@@ -53,8 +55,9 @@ final class SetExtensionEnabledTool extends AbstractTool
 			. 'list_plugins first. Follows Joomla\'s own rules: protected extensions can\'t be disabled, '
 			. 'but locked ones (most core plugins, e.g. System - Schema.org) can, because "locked" only '
 			. 'means they can\'t be uninstalled. A template that has a default style or child templates '
-			. 'can\'t be disabled. MCP for J itself, the API token plugins and the Joomla login '
-			. 'plugins are never disabled through MCP.';
+			. 'can\'t be disabled. MCP for J itself, the API token plugins, the Joomla login '
+			. 'plugins, and every authentication, two-factor (multifactorauth) and action log plugin '
+			. 'are never disabled through MCP.';
 	}
 
 	public function getInputSchema(): array
@@ -152,6 +155,13 @@ final class SetExtensionEnabledTool extends AbstractTool
 				return 'Refusing to disable ' . $label . ' through MCP: ' . $why . '. Disabling it would cut off '
 					. 'this connection or the admin login. Do it in the Joomla admin if you really mean to.';
 			}
+		}
+
+		// Sign-in, two-factor and action log plugins (Security\PrivilegeGuard).
+		$guarded = PrivilegeGuard::disableRefusal((string) $ext['type'], (string) $ext['folder'], (string) $ext['element']);
+
+		if ($guarded !== null) {
+			return $guarded;
 		}
 
 		if ($ext['type'] === 'template') {
