@@ -312,6 +312,14 @@ namespace {
 	ActivityLog::purge($db);
 	$check(count($db->rows) === 100, 'purge: under MAX_ROWS nothing is removed');
 
+	// Failed token exchanges of a known code or refresh token are logged under
+	// its user, so the anonymous cap never hides them from Diagnostics.
+	$oauth = (string) file_get_contents(dirname(__DIR__) . '/packages/com_csmcpforj/admin/src/OAuth/OAuthServer.php');
+	$code  = substr($oauth, (int) strpos($oauth, 'function grantAuthorizationCode'), 4000);
+	$check(strpos($code, "self::\$logCtx['user_id']") !== false && strpos($code, "self::\$logCtx['user_id']") < strpos($code, 'Authorization code already used.'), 'code grant: user attached before the checks that can fail');
+	$ref   = substr($oauth, (int) strpos($oauth, 'function grantRefreshToken('), 3000);
+	$check(strpos($ref, "self::\$logCtx['user_id']") !== false && strpos($ref, "self::\$logCtx['user_id']") < strpos($ref, 'lockFamilies('), 'refresh grant: user attached before the lock and checks');
+
 	echo "activity-log-flood: $pass passed, $fail failed\n";
 
 	exit($fail === 0 ? 0 : 1);

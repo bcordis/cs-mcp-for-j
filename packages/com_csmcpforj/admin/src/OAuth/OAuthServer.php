@@ -1425,6 +1425,10 @@ final class OAuthServer
 			return;
 		}
 
+		// The code belongs to this user: log what follows under them, so a failed
+		// exchange is never counted with anonymous entries (ActivityLog's cap).
+		self::$logCtx['user_id'] = (int) $row->user_id;
+
 		if ((int) $row->used === 1) {
 			// A code presented twice means it leaked: kill what it produced.
 			self::revokeWhere(['client_id' => (string) $row->client_id, 'user_id' => (int) $row->user_id, 'created_since' => (string) $row->created]);
@@ -1511,6 +1515,9 @@ final class OAuthServer
 
 			return;
 		}
+
+		// The token belongs to this user: log what follows under them (see above).
+		self::$logCtx['user_id'] = (int) $row->user_id;
 
 		// One renewal of a connection at a time, and never while the connection
 		// is being ended (revokeWhere() takes the same lock): otherwise a
