@@ -11,11 +11,13 @@ namespace Cybersalt\Plugin\ApiAuthentication\Csmcpforj\Extension;
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\McpEndpointPath;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Joomla\CMS\Authentication\Authentication;
 use Joomla\CMS\Event\User\AuthenticationEvent;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Plugin\CMSPlugin;
+use Joomla\CMS\Uri\Uri;
 use Joomla\CMS\User\UserFactoryInterface;
 use Joomla\Event\SubscriberInterface;
 
@@ -45,13 +47,24 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 	{
 		$app = $this->getApplication();
 
-		if ($app === null || !$app->isClient('api') || !class_exists(OAuthServer::class)) {
+		if ($app === null || !$app->isClient('api') || !class_exists(OAuthServer::class) || !class_exists(McpEndpointPath::class)) {
 			return;
 		}
 
-		$server = $app->getInput()->server;
+		$input  = $app->getInput();
+		$server = $input->server;
 
-		if (strpos((string) $server->get('REQUEST_URI', '', 'string'), '/api/index.php/v1/mcp') === false) {
+		// MCP route only. Sign-in runs after routing, and Joomla's API router
+		// overwrites option/controller/task with the route it matched on the
+		// path, so these can't be set from the query string or body. This is
+		// the check that matters; keep it.
+		if ($input->getCmd('option') !== 'com_csmcpforj' || $input->getCmd('controller') !== 'mcp' || $input->getCmd('task') !== 'handle') {
+			return;
+		}
+
+		// And the request path must be exactly the endpoint path. The query
+		// string never counts.
+		if (!McpEndpointPath::matches((string) $server->get('REQUEST_URI', '', 'raw'), Uri::base(true))) {
 			return;
 		}
 

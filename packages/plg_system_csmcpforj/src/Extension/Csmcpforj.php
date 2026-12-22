@@ -18,6 +18,7 @@ use Cybersalt\Component\Csmcpforj\Administrator\OAuth\PasswordChange;
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\Event\RegisterToolsEvent;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\MediaUploadLink;
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\McpEndpointPath;
 use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolRegistry;
 use Cybersalt\Plugin\System\Csmcpforj\Helper\TokenOnPasswordChange;
@@ -605,7 +606,10 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			return;
 		}
 
-		if ($uri === '' || strpos($uri, '/api/index.php/v1/mcp') === false) {
+		// MCP for J's endpoint only: API application, and the request path is
+		// exactly the endpoint path. The query string never counts.
+		if (!$app->isClient('api') || !class_exists(McpEndpointPath::class)
+			|| !McpEndpointPath::matches((string) $app->input->server->get('REQUEST_URI', '', 'raw'), \Joomla\CMS\Uri\Uri::base(true))) {
 			return;
 		}
 
