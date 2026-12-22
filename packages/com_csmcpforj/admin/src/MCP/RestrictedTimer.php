@@ -235,6 +235,27 @@ final class RestrictedTimer
 	}
 
 	/**
+	 * The "page opened at" time an Options page posts. Times are whole
+	 * seconds, so a switch can go off in the same second the page is opened:
+	 * already off when the page was made (the page shows it off, and its
+	 * reader may switch it on), or just after it (the page shows it on, and a
+	 * save must leave it off). The second before tells the two apart, except
+	 * when something did go off by itself this very second.
+	 *
+	 * @param array<string,mixed> $params As stored when the page is made.
+	 */
+	public static function pageTime(array $params, int $now): int
+	{
+		foreach (self::privileges() as $privilege) {
+			if (!self::isOn($params, $privilege) && self::offAt($params, $privilege) === $now) {
+				return $now;
+			}
+		}
+
+		return $now - 1;
+	}
+
+	/**
 	 * An Options save: what to store, given what was posted and what is
 	 * stored now.
 	 *

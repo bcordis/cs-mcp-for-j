@@ -131,6 +131,16 @@ $check('save: several switches at once', $r['turned_on'] === ['uninstall', 'mass
 $r = T::onSave(['allow_install' => '1', T::LOADED_KEY => $now], $stOff, $now + 30, 8);
 $check('save: page opened in the same second as the auto-off switches it on', $r['turned_on'] === ['install']);
 
+// The page time tells "off already" from "off just after" within one second.
+$check('page time: nothing went off this second', T::pageTime($on, $now + 60) === $now + 59 && T::pageTime($stOff, $now + 60) === $now + 59);
+$check('page time: a switch went off this very second', T::pageTime($stOff, $now) === $now);
+$r = T::onSave(['allow_install' => '1', T::LOADED_KEY => T::pageTime($on, $now)], $stOff, $now + 30, 8);
+$check('save: opened just before the switch went off, same second: stays off', $r['kept_off'] === ['install'] && $r['turned_on'] === []);
+$r = T::onSave(['allow_install' => '1', T::LOADED_KEY => T::pageTime($stOff, $now)], $stOff, $now + 30, 8);
+$check('save: opened just after the switch went off, same second: can be switched on', $r['turned_on'] === ['install']);
+$r = T::onSave(['allow_install' => '1', T::LOADED_KEY => T::pageTime($stOff, $now + 1)], $stOff, $now + 30, 8);
+$check('save: opened a second after the switch went off: can be switched on', $r['turned_on'] === ['install']);
+
 // --- settings changes (log + email) ------------------------------------------
 $check('changes: none', T::settingsChanges([T::MINUTES_KEY => 60], []) === []);
 $check('changes: minutes', T::settingsChanges([T::MINUTES_KEY => 0], [T::MINUTES_KEY => 60]) === [T::MINUTES_KEY => [60, 0]]);

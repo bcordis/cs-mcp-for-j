@@ -52,7 +52,8 @@ use Joomla\Utilities\IpHelper;
  * holds it isn't signed in. Those entries have the same hourly limit (per
  * user too) and go right after the anonymous ones. The record of what was
  * done to the protections (AUDIT_EVENTS) goes last of all, so no amount of
- * ordinary calls pushes it out.
+ * ordinary calls pushes it out. Attempts that changed nothing (KEPT_EVENTS)
+ * have the hourly limit as well, or repeating one would push out the rest.
  */
 final class ActivityLog
 {
@@ -73,11 +74,14 @@ final class ActivityLog
 	/** Refused credentials: a warning with one of these events. */
 	private const CREDENTIAL_EVENTS = ['auth.token', 'oauth.token'];
 
+	/** Attempts to change a protection that were refused: nothing changed, and anyone in the administrator can repeat them. */
+	private const KEPT_EVENTS = ['auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'restricted.api_kept'];
+
 	/** What was done to MCP for J's protections, and with restricted tools. */
-	private const AUDIT_EVENTS = [
+	public const AUDIT_EVENTS = [
 		'auth.protection_changed', 'auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'protections.api_refused',
 		'restricted', 'restricted.api_kept', 'restricted.auto_off', 'restricted.clock_started', 'restricted.settings_changed', 'restricted.switched_on',
-		'log.cleared',
+		'log.cleared', 'log.deleted',
 	];
 
 	/** Over MAX_ROWS, rows go in this order, oldest first (see ofKind()). */
@@ -250,7 +254,7 @@ final class ActivityLog
 		try {
 			$db = Factory::getContainer()->get(DatabaseInterface::class);
 
-			if (self::isAnonymous($row) || self::isRefusedCredential($row)) {
+			if (self::hasHourlyLimit($row)) {
 				$verdict = self::throttle(self::recentLikeIt($db, $row), self::ANON_PER_HOUR);
 
 				if ($verdict === 'skip') {
@@ -281,6 +285,12 @@ final class ActivityLog
 	public static function isAnonymous(object $row): bool
 	{
 		return (int) ($row->user_id ?? 0) === 0;
+	}
+
+	/** Entries someone can cause as often as they like, without anything having happened. */
+	public static function hasHourlyLimit(object $row): bool
+	{
+		return self::isAnonymous($row) || self::isRefusedCredential($row) || \in_array($row->event ?? '', self::KEPT_EVENTS, true);
 	}
 
 	/** A token or renewal that was refused: whoever sent it isn't signed in, whatever user is on the entry. */

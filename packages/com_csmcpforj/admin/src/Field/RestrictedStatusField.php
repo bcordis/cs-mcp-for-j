@@ -12,6 +12,8 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\Field;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\RestrictedStatus;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\RestrictedTimer;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Form\FormField;
 
 /**
@@ -26,17 +28,24 @@ final class RestrictedStatusField extends FormField
 
 	protected function getInput(): string
 	{
-		// Status first: render() switches off what is due, so the page time
-		// taken after it is never earlier than an automatic switch-off the
-		// page doesn't show.
+		// The time before the status, the switches after it: render() switches
+		// off what is due, and pageTime() needs to see that.
+		$now = time();
+
 		try {
 			$status = RestrictedStatus::render();
 		} catch (\Throwable $e) {
 			$status = '';
 		}
 
+		try {
+			$opened = RestrictedTimer::pageTime(ComponentHelper::getParams('com_csmcpforj')->toArray(), $now);
+		} catch (\Throwable $e) {
+			$opened = $now;
+		}
+
 		$hidden = '<input type="hidden" name="' . htmlspecialchars($this->name, ENT_QUOTES, 'UTF-8') . '" id="'
-			. htmlspecialchars($this->id, ENT_QUOTES, 'UTF-8') . '" value="' . time() . '">';
+			. htmlspecialchars($this->id, ENT_QUOTES, 'UTF-8') . '" value="' . $opened . '">';
 
 		return $hidden . $status;
 	}

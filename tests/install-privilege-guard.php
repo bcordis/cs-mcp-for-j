@@ -134,6 +134,10 @@ if (preg_match('/private const FINISH_WITHIN = \d+;/', $apply, $m0) && preg_matc
 	check(false, 'finishesStartedWork() found in ApplyJoomlaUpdateTool');
 }
 
+$finish = strpos($apply, 'return $this->finish($onDisk, $inDb, $targetVersion);');
+$switch = strpos($apply, "if (!RestrictedTools::switchedOn('install')) {");
+check($finish !== false && $switch !== false && $finish < $switch && $switch < $fetch, 'starting an update asks for the switch again, after the finish branch');
+
 $rt = (string) file_get_contents(dirname($tools, 2) . '/../com_csmcpforj/admin/src/MCP/RestrictedTools.php');
 check(str_contains($rt, "(self::switchedOn(\$privilege) || self::finishesStartedWork(\$tool)) && \$actor->authorise(self::ACTION, 'com_csmcpforj')"), 'finishing still needs the restricted-tools permission');
 

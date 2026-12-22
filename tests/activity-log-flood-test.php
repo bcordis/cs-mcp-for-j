@@ -330,6 +330,20 @@ namespace {
 	ActivityLog::warning('auth', 'auth.token', 'OAuth access token refused at the MCP endpoint: revoked', ['user_id' => 43]);
 	$check($count(static fn ($r) => $r->event === 'auth.token' && $r->user_id === 43) === 1, 'another user has its own allowance');
 
+	// Refused attempts to change a protection: anyone in the administrator can
+	// repeat them. Real changes are never limited.
+	for ($i = 0; $i < $limit + 30; $i++) {
+		foreach (['auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'restricted.api_kept', 'auth.protection_changed', 'restricted.switched_on'] as $event) {
+			ActivityLog::warning('auth', $event, 'x', ['user_id' => 42]);
+		}
+	}
+
+	foreach (['auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'restricted.api_kept'] as $event) {
+		$check($count(static fn ($r) => $r->event === $event) === $limit, $event . ': ' . $limit . ' per hour, address and user');
+	}
+
+	$check($count(static fn ($r) => $r->event === 'auth.protection_changed') === $limit + 30 && $count(static fn ($r) => $r->event === 'restricted.switched_on') === $limit + 30, 'real changes are never throttled');
+
 	// purge(): after the anonymous rows, refused credentials go, then ordinary
 	// rows; the record of what was done to the protections goes last.
 	$row = static function (FakeDb $db, int $n, string $event, string $status = 'warning'): void {
@@ -364,6 +378,7 @@ namespace {
 	// Clear All leaves who cleared it.
 	$logs = (string) file_get_contents(dirname(__DIR__) . '/packages/com_csmcpforj/admin/src/Controller/LogsController.php');
 	$check((bool) preg_match("/TRUNCATE TABLE.{0,300}'log\.cleared'/s", $logs), 'Clear All: the new log starts with who cleared it');
+	$check(str_contains($logs, 'if ($protections > 0) {') && str_contains($logs, "'log.deleted'"), 'Delete selected: deleting protection entries is logged');
 
 	// Failed token exchanges of a known code or refresh token are logged under
 	// its user, so the anonymous cap never hides them from Diagnostics.

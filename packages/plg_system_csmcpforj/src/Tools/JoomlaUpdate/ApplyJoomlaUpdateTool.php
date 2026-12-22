@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\JoomlaUpdate;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ErrorText;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\RestrictedTools;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Extension\ExtensionHelper;
@@ -176,6 +177,13 @@ final class ApplyJoomlaUpdateTool extends AbstractTool
 
 		if ($onDisk !== null && $inDb !== null && version_compare($onDisk, $inDb, '>')) {
 			return $this->finish($onDisk, $inDb, $targetVersion);
+		}
+
+		// Past this point an update is started. The server lets this call in
+		// with the switch off only to finish one (finishesStartedWork()); if
+		// another call finished it a moment ago, there is nothing left to do.
+		if (!RestrictedTools::switchedOn('install')) {
+			return ToolResult::error(RestrictedTools::refusal($this, $actor));
 		}
 
 		/*

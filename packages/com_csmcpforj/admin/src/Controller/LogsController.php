@@ -92,20 +92,35 @@ final class LogsController extends BaseController
 		}
 
 		$db    = Factory::getContainer()->get(DatabaseInterface::class);
+		$user  = Factory::getApplication()->getIdentity();
 		$query = $db->getQuery(true)
 			->delete($db->quoteName(ActivityLog::TABLE))
 			->whereIn($db->quoteName('id'), $ids, ParameterType::INTEGER);
+		$audit = $db->getQuery(true)
+			->select('COUNT(*)')
+			->from($db->quoteName(ActivityLog::TABLE))
+			->whereIn($db->quoteName('id'), $ids, ParameterType::INTEGER)
+			->whereIn($db->quoteName('event'), ActivityLog::AUDIT_EVENTS, ParameterType::STRING);
 
 		// Someone who may only see their own rows may only delete those.
-		$scope = LogsModel::ownerScope(Factory::getApplication()->getIdentity());
+		$scope = LogsModel::ownerScope($user);
 
 		if ($scope !== null) {
 			$query->where($db->quoteName('user_id') . ' = ' . (int) $scope);
+			$audit->where($db->quoteName('user_id') . ' = ' . (int) $scope);
 		}
 
+		$protections = (int) $db->setQuery($audit)->loadResult();
 		$db->setQuery($query)->execute();
+		$deleted = (int) $db->getAffectedRows();
 
-		$this->setRedirect(Route::_(self::VIEW_URL, false), Text::plural('COM_CSMCPFORJ_LOGS_N_DELETED', (int) $db->getAffectedRows()));
+		// The record of what was done to the protections doesn't go without a trace.
+		if ($protections > 0) {
+			ActivityLog::warning('auth', 'log.deleted', $user->username . ' (id ' . (int) $user->id . ') deleted ' . $deleted . ' log ' . ($deleted === 1 ? 'entry' : 'entries')
+				. ', ' . $protections . ' of them about protections or restricted tools.', ['user_id' => (int) $user->id]);
+		}
+
+		$this->setRedirect(Route::_(self::VIEW_URL, false), Text::plural('COM_CSMCPFORJ_LOGS_N_DELETED', $deleted));
 	}
 
 	/** Clear All empties the whole log, everyone's rows: core.admin only. The new log starts with who cleared it. */
