@@ -247,6 +247,17 @@ foreach ([
 	check(str_starts_with($file, 'Scheduled') ? strpos($s, $needle) < strpos($s, '$model->save($data)') : !str_contains($s, '$model->save($data)'), "$file has no unfiltered save");
 }
 
+// Options: the Install extensions switch names every tool it allows, in every language.
+$langs = glob($root . '/packages/com_csmcpforj/admin/language/*/com_csmcpforj.ini') ?: [];
+check(count($langs) === 17, 'Install switch: 17 language files');
+foreach ($langs as $ini) {
+	$strings = parse_ini_file($ini, false, INI_SCANNER_RAW) ?: [];
+	$desc    = (string) ($strings['COM_CSMCPFORJ_CONFIG_ALLOW_INSTALL_DESC'] ?? '');
+	foreach (['install_extension', 'install_discovered_extensions', 'apply_joomla_update', 'install_language_pack'] as $tool) {
+		check(str_contains($desc, $tool), basename(dirname($ini)) . " Install switch names $tool");
+	}
+}
+
 // @sections
 
 echo "low-hardening: $pass passed, $fail failed\n";
