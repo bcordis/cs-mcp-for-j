@@ -116,19 +116,21 @@ final class PrivilegeGuard
 	 * @param int|null  $value       1 Allowed, 0 Denied, null Inherited (cell removed)
 	 * @param int|null  $before      the cell as stored now, same meaning
 	 * @param list<int> $extraBase   more groups treated like Public/Guest/Registered
-	 *                               (com_users new_usertype and guest_usergroup)
+	 *                               (com_users new_usertype and guest_usergroup, and
+	 *                               the groups above them, whose rights they inherit)
 	 */
 	public static function permissionRefusal(string $asset, int $groupId, string $permission, ?int $value, ?int $before, array $extraBase = []): ?string
 	{
 		$grants = $value === 1 || ($value === null && $before === 0);
 
-		if (!$grants) {
+		// Setting a cell to what it already is changes nothing.
+		if (!$grants || $value === $before) {
 			return null;
 		}
 
 		$asset  = self::name($asset);
 		$action = self::name($permission);
-		$base   = self::BASE_GROUPS[$groupId] ?? (in_array($groupId, array_map('intval', $extraBase), true) ? 'the group new users or guests join' : null);
+		$base   = self::BASE_GROUPS[$groupId] ?? (in_array($groupId, array_map('intval', $extraBase), true) ? 'a group new users or guests get their rights from' : null);
 
 		if ($asset !== self::ROOT_ASSET) {
 			$component = explode('.', $asset)[0];
@@ -172,6 +174,14 @@ final class PrivilegeGuard
 	 */
 	public static function userOptionsRefusal(array $stored, array $patch, callable $isAdminGroup): ?string
 	{
+		// An option sent with the value it already has changes nothing: AI apps
+		// often send back everything they read.
+		foreach ($patch as $key => $value) {
+			if (self::sameOption($stored[$key] ?? self::USER_GROUP_OPTIONS[$key] ?? null, $value)) {
+				unset($patch[$key]);
+			}
+		}
+
 		foreach (array_keys($patch) as $key) {
 			if (in_array(strtolower((string) $key), self::USERS_MFA_OPTIONS, true)) {
 				return 'Refused: com_users option ' . $key . ' decides who must use two-factor authentication or how it can be '
@@ -197,7 +207,7 @@ final class PrivilegeGuard
 			foreach (self::groupIds($after[$key] ?? $default) as $groupId) {
 				if ($isAdminGroup($groupId)) {
 					return 'Refused: ' . $key . ' would put ' . ($key === 'new_usertype' ? 'every new user' : 'every visitor')
-						. ' in user group ' . $groupId . ', which has administrator rights on this site.' . self::ADMIN_HINT;
+						. ' in user group ' . $groupId . ', which has administrator or Web Services Login rights on this site.' . self::ADMIN_HINT;
 				}
 			}
 		}
@@ -206,7 +216,7 @@ final class PrivilegeGuard
 			foreach (self::groupIds($after['new_usertype'] ?? self::USER_GROUP_OPTIONS['new_usertype']) as $groupId) {
 				if ($isAdminGroup($groupId)) {
 					return 'Refused: switching on registration while new users join user group ' . $groupId
-						. ' would let anyone sign up with administrator rights. Set new_usertype to an ordinary group first.'
+						. ' would let anyone sign up with administrator or Web Services Login rights. Set new_usertype to an ordinary group first.'
 						. self::ADMIN_HINT;
 				}
 			}
@@ -234,7 +244,7 @@ final class PrivilegeGuard
 			return null;
 		}
 
-		return 'Refused: moving this group under group ' . $newParentId . ', which has administrator rights, would give '
+		return 'Refused: moving this group under group ' . $newParentId . ', which has administrator or Web Services Login rights, would give '
 			. 'those rights to group ' . implode(', ', $hit) . ' (every visitor, every registered user or every new user).'
 			. self::ADMIN_HINT;
 	}
@@ -302,6 +312,26 @@ final class PrivilegeGuard
 	public const KEEP_OPTIONS_COMPONENTS = [
 		'com_actionlogs' => 'its options decide which actions the User Actions Log records',
 	];
+
+	/** The same option value, whether stored as text, number, true/false or a list in another order. */
+	private static function sameOption(mixed $a, mixed $b): bool
+	{
+		$plain = static function (mixed $v) use (&$plain): mixed {
+			if (is_array($v)) {
+				$v = array_map($plain, $v);
+
+				if (array_is_list($v)) {
+					sort($v);
+				}
+
+				return $v;
+			}
+
+			return is_bool($v) ? ($v ? '1' : '0') : (is_scalar($v) ? (string) $v : $v);
+		};
+
+		return $plain($a) === $plain($b);
+	}
 
 	/** @return list<int> */
 	private static function groupIds(mixed $value): array

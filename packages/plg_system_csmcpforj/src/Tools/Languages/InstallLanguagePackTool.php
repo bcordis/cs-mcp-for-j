@@ -65,7 +65,7 @@ final class InstallLanguagePackTool extends AbstractTool
 			return ToolResult::error('Nothing was installed. "' . $element . '" is not on Joomla\'s language list for this version (list_language_packs).');
 		}
 
-		$details = simplexml_load_string((string) HttpFactory::getHttp()->get($pack['detailsurl'], [], 20)->getBody());
+		$details = simplexml_load_string((string) HttpFactory::getHttp()->get($pack['detailsurl'], [], 20)->getBody(), \SimpleXMLElement::class, LIBXML_NONET);
 		$url     = '';
 
 		foreach ($details->update ?? [] as $update) {

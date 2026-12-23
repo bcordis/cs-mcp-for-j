@@ -14,10 +14,14 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Extensions;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\SafeFetch;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Joomla\CMS\Event\Installer\BeforePackageDownloadEvent;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Installer\Installer;
 use Joomla\CMS\Installer\InstallerHelper;
+use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\User\User;
+use Joomla\CMS\Version;
+use Joomla\Filesystem\File;
 
 /**
  * Install a Joomla extension from a URL or a local zip file path.
@@ -42,7 +46,8 @@ use Joomla\CMS\User\User;
  *     extension = arbitrary PHP execution on the server.
  *   - https:// only (no http://, file://, gopher:// etc.), no user name or
  *     password in the address, and the host must resolve to public
- *     addresses only (SafeFetch::publicAddresses()).
+ *     addresses only (SafeFetch::publicAddresses()). Every address the
+ *     download redirects to is checked the same way.
  *   - When a local `path` is given it MUST resolve inside the configured
  *     Joomla tmp_path — no traversal to /etc or anywhere else on the box.
  *   - Every call is logged via the application's message queue plus the
@@ -50,6 +55,9 @@ use Joomla\CMS\User\User;
  */
 final class InstallExtensionTool extends AbstractTool
 {
+	/** Largest package downloaded from an address (the package is held in memory, as in Joomla's own download). */
+	private const MAX_PACKAGE_BYTES = 512 * 1048576;
+
 	public function getName(): string { return 'install_extension'; }
 
 	public function getDescription(): string
@@ -225,11 +233,12 @@ final class InstallExtensionTool extends AbstractTool
 			// network (the same rule as upload_media's downloads).
 			try {
 				SafeFetch::publicAddresses((string) $parts['host']);
+
+				$downloadedName = $this->downloadPackage($url, $tmpPath);
 			} catch (\RuntimeException $e) {
 				return [null, false, 'Nothing was installed: ' . $e->getMessage()];
 			}
 
-			$downloadedName = InstallerHelper::downloadPackage($url);
 			if (!$downloadedName) {
 				return [null, false, 'Failed to download package from ' . $url . '. The URL may be unreachable or returning a non-zip body.'];
 			}
@@ -253,6 +262,59 @@ final class InstallExtensionTool extends AbstractTool
 			return [null, false, 'path must resolve inside the configured Joomla tmp_path (got: ' . $realZip . ', expected prefix: ' . $realTmp . ').'];
 		}
 		return [$realZip, false, null];
+	}
+
+	/**
+	 * InstallerHelper::downloadPackage() with every redirect checked like the
+	 * first address: the installer plugins' event runs first (paid extensions
+	 * add their download key there), then SafeFetch downloads, so a public
+	 * address can't lead on to this server's own network.
+	 *
+	 * Joomla's own download is used where SafeFetch can't be: PHP without curl,
+	 * and sites that reach the web through a proxy (Global Configuration).
+	 *
+	 * @return string|false the file name in tmp_path
+	 *
+	 * @throws \RuntimeException with a message fit for the AI app
+	 */
+	private function downloadPackage(string $url, string $tmpPath): string|false
+	{
+		$app = Factory::getApplication();
+
+		if (!function_exists('curl_init') || (bool) $app->get('proxy_enable')) {
+			return InstallerHelper::downloadPackage($url);
+		}
+
+		$headers    = [];
+		$dispatcher = $app->getDispatcher();
+		PluginHelper::importPlugin('installer', null, true, $dispatcher);
+
+		$event = new BeforePackageDownloadEvent('onInstallerBeforePackageDownload', ['url' => &$url, 'headers' => &$headers]);
+		$dispatcher->dispatch('onInstallerBeforePackageDownload', $event);
+		$url   = (string) $event->getArgument('url', $url);
+		$lines = [];
+
+		foreach ((array) $event->getArgument('headers', $headers) as $name => $value) {
+			$line    = is_string($name) ? $name . ': ' . (is_array($value) ? implode(', ', $value) : (string) $value) : (string) $value;
+			$lines[] = (string) preg_replace('/[\r\n]+/', ' ', $line);
+		}
+
+		$file = SafeFetch::get($url, self::MAX_PACKAGE_BYTES, [
+			'headers'    => $lines,
+			'user_agent' => (new Version())->getUserAgent('Joomla', true, false),
+			'timeout'    => 300,
+			'redirects'  => 8,
+			'any_port'   => true,
+		]);
+		$name = basename(str_replace('\\', '/', $file['filename'] !== '' ? $file['filename'] : InstallerHelper::getFilenameFromUrl($url)));
+
+		// A temporary name of its own when the address gives none that is safe:
+		// the archive type is all the unpacker needs from it.
+		if (preg_match('/^[A-Za-z0-9][A-Za-z0-9 ._()+-]*\.(zip|tar|tgz|gz|tbz2|bz2)$/i', $name) !== 1) {
+			$name = 'csmcpforj_' . bin2hex(random_bytes(6)) . '.zip';
+		}
+
+		return File::write($tmpPath . '/' . $name, $file['body']) ? $name : false;
 	}
 
 	/**

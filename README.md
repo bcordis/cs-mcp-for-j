@@ -394,7 +394,7 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 |---|---|---|
 | `get_component_params` | read (needs the component's Options right) | Read a component's Options (the settings behind its Options button), with each option's label, default and choices. |
 | `get_plugin_params` | read | Read a Joomla plugin's params (its Options screen settings). |
-| `install_extension` | write (Super User, restricted) | Install (or upgrade) a Joomla extension from a URL or local zip. Only while "Install extensions" is switched on under Options → Restricted tools. |
+| `install_extension` | write (Super User, restricted) | Install (or upgrade) a Joomla extension from a public https address or a zip already in the site's tmp folder. Only while "Install extensions" is switched on under Options → Restricted tools. |
 | `check_extension_uninstall` | read | What uninstalling would do: removal order, module instances, menu items, articles with its shortcode, what can't be removed. |
 | `uninstall_extension` | write (Super User, restricted) | Uninstall extensions as Extensions → Manage does, several in a safe order. Only while switched on under Options → Restricted tools, and only with confirm: true. |
 | `list_extensions` | read | List installed extensions of any type (component, plugin, module, template, library, package, language, file). |
@@ -491,7 +491,7 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 | Tool | Access | What it does |
 |---|---|---|
 | `check_for_updates` | read | List extensions with pending updates from the locally cached update sites. |
-| `clear_cache` | write | Clear Joomla cache like System → Clear Cache: every group in every cache folder, page cache included, or one group. |
+| `clear_cache` | write | Clear Joomla cache like System → Clear Cache (and with the same permission, Access Administration Interface on Cache): every group in every cache folder, page cache included, or one group. |
 | `fetch_rendered_url` | read | Fetch a rendered page from this same Joomla site (same-origin only — no SSRF). Without a Live Site URL (`$live_site` in `configuration.php`), a static file or a page from a server-level cache comes back with its status only (`content_withheld`). |
 | `get_joomla_version` | read | Returns the running Joomla version, codename, release/dev statuses, and the PHP version this Joomla instance is running on. |
 | `get_site_info` | read | Returns site name, base URL, locale, timezone, mailer-from settings, debug/SEF flags, default editor, and basic counts (articles, users,... |

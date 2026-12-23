@@ -123,7 +123,7 @@ final class SetComponentPermissionTool extends AbstractTool
 			$permission,
 			$value === null ? null : (int) $value,
 			$before === null ? null : (int) $before,
-			PrivilegeGuard::joinGroups(ComponentHelper::getParams('com_users')->toArray())
+			$this->joinGroupsAndParents()
 		);
 
 		if ($refusal !== null) {
@@ -167,6 +167,32 @@ final class SetComponentPermissionTool extends AbstractTool
 			'value_after'    => $value === null ? null : (int) $value,
 			'resolved_after' => (bool) Access::checkGroup($groupId, $permission, $component),
 		]);
+	}
+
+	/**
+	 * The groups new users and guests join (com_users options) and the groups
+	 * above them: a right given to a parent group reaches them as well.
+	 *
+	 * @return list<int>
+	 */
+	private function joinGroupsAndParents(): array
+	{
+		$ids = PrivilegeGuard::joinGroups(ComponentHelper::getParams('com_users')->toArray());
+
+		if ($ids === []) {
+			return [];
+		}
+
+		$db = $this->db;
+
+		return array_values(array_unique(array_merge($ids, array_map('intval', $db->setQuery(
+			$db->getQuery(true)
+				->select('DISTINCT ' . $db->quoteName('p.id'))
+				->from($db->quoteName('#__usergroups', 'g'))
+				->join('INNER', $db->quoteName('#__usergroups', 'p') . ' ON ' . $db->quoteName('p.lft') . ' <= ' . $db->quoteName('g.lft')
+					. ' AND ' . $db->quoteName('p.rgt') . ' >= ' . $db->quoteName('g.rgt'))
+				->where($db->quoteName('g.id') . ' IN (' . implode(',', array_map('intval', $ids)) . ')')
+		)->loadColumn() ?: []))));
 	}
 
 	private function loadAsset(string $name): ?array

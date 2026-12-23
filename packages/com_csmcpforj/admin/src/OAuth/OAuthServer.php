@@ -78,6 +78,9 @@ final class OAuthServer
 	private const MAX_REDIRECT_URIS      = 10;
 	private const MAX_REDIRECT_URI_LENGTH = 2000;
 
+	/** A registration nobody ever approved is removed after this many days. */
+	private const UNAPPROVED_CLIENT_DAYS = 30;
+
 	/**
 	 * Client ID Metadata Documents (#53). The URL is stored hashed under this
 	 * prefix, because client_id columns are varchar(64) and URLs are longer.
@@ -371,6 +374,11 @@ final class OAuthServer
 
 		$db = self::db();
 		$ip = self::ip();
+
+		// Tokens being handed out clean up too; without one, registrations alone must.
+		if (random_int(1, 20) === 1) {
+			self::purgeUnapprovedClients();
+		}
 
 		if (self::recentClientCount() >= self::REGISTRATIONS_PER_HOUR) {
 			self::refuse('oauth.register', 'invalid_request', 'Too many registrations from this address. Try again later.', 429);
@@ -1118,6 +1126,7 @@ final class OAuthServer
 			'created'        => self::sqlDate(),
 		];
 		$db->insertObject(self::T_CODES, $codeRow);
+		self::markApproved((string) $client->client_id);
 
 		self::actionLog('COM_CSMCPFORJ_ACTIONLOG_OAUTH_CONSENT', (int) $user->id, (string) $client->client_name);
 		self::log('success', 'oauth.authorize', $user->username . ' allowed "' . $client->client_name . '"; sent the app back with an authorization code.', [
@@ -1571,7 +1580,6 @@ final class OAuthServer
 		}
 
 		$user = self::loadActiveUser((int) $row->user_id, $why);
-		self::$logCtx['user_id'] = (int) $row->user_id;
 
 		if ($user === null || !hash_equals((string) $row->pw_fingerprint, self::passwordFingerprint($user))) {
 			$why = $user === null ? $why : $user->username . ' changed their password since signing in';
@@ -2278,6 +2286,50 @@ final class OAuthServer
 				->where($db->quoteName('client_id') . ' LIKE ' . $db->quote(self::CIMD_FAILED_PREFIX . '%'))
 				->where($db->quoteName('created') . ' < ' . $db->quote(self::sqlDate(-86400)))
 		)->execute();
+
+		self::purgeUnapprovedClients();
+	}
+
+	/** Someone allowed this app to sign in: its registration is kept from now on. */
+	private static function markApproved(string $clientId): void
+	{
+		try {
+			$db = self::db();
+			$db->setQuery(
+				$db->getQuery(true)
+					->update($db->quoteName(self::T_CLIENTS))
+					->set($db->quoteName('approved') . ' = ' . $db->quote(self::sqlDate()))
+					->where($db->quoteName('client_id') . ' = ' . $db->quote($clientId))
+					->where($db->quoteName('approved') . ' IS NULL')
+			)->execute();
+		} catch (\Throwable $e) {
+			// The column is missing (a half-finished update): nothing is purged then either.
+		}
+	}
+
+	/**
+	 * Anyone can register an app, so registrations nobody ever approved must
+	 * not pile up. An app that was approved once keeps its registration, also
+	 * after its tokens ran out, so it can ask to sign in again.
+	 */
+	private static function purgeUnapprovedClients(): void
+	{
+		try {
+			$db   = self::db();
+			$none = static fn (string $table): string => $db->quoteName('client_id') . ' NOT IN (SELECT ' . $db->quoteName('client_id') . ' FROM ' . $db->quoteName($table) . ')';
+
+			$db->setQuery(
+				$db->getQuery(true)
+					->delete($db->quoteName(self::T_CLIENTS))
+					->where($db->quoteName('approved') . ' IS NULL')
+					->where($db->quoteName('revoked') . ' = 0')
+					->where($db->quoteName('created') . ' < ' . $db->quote(self::sqlDate(-self::UNAPPROVED_CLIENT_DAYS * 86400)))
+					->where($none(self::T_CODES))
+					->where($none(self::T_TOKENS))
+			)->execute();
+		} catch (\Throwable $e) {
+			// The column is missing (a half-finished update): try again next time.
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -2304,10 +2356,18 @@ final class OAuthServer
 			`created` datetime NOT NULL,
 			`created_ip` varchar(45) NOT NULL DEFAULT \'\',
 			`revoked` tinyint NOT NULL DEFAULT 0,
+			`approved` datetime NULL DEFAULT NULL,
 			PRIMARY KEY (`id`),
 			UNIQUE KEY `idx_client_id` (`client_id`),
 			KEY `idx_created_ip` (`created_ip`, `created`)
 		) ' . $charset)->execute();
+
+		// 2.19.1: when someone first allowed the app. Whether the apps already
+		// registered were ever allowed is not known, so they all count as such.
+		if (!\array_key_exists('approved', $db->getTableColumns(self::T_CLIENTS))) {
+			$db->setQuery('ALTER TABLE ' . $db->quoteName(self::T_CLIENTS) . ' ADD COLUMN `approved` datetime NULL DEFAULT NULL')->execute();
+			$db->setQuery('UPDATE ' . $db->quoteName(self::T_CLIENTS) . ' SET `approved` = `created`')->execute();
+		}
 
 		$db->setQuery('CREATE TABLE IF NOT EXISTS ' . $db->quoteName(self::T_CODES) . ' (
 			`id` int unsigned NOT NULL AUTO_INCREMENT,

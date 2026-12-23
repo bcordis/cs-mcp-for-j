@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\System;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\Cache\Cache;
 use Joomla\CMS\Event\Cache\AfterPurgeEvent;
 use Joomla\CMS\Factory;
@@ -34,6 +35,8 @@ use Joomla\CMS\User\User;
  */
 final class ClearCacheTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'clear_cache'; }
 
 	public function getDescription(): string
@@ -62,6 +65,9 @@ final class ClearCacheTool extends AbstractTool
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		$this->refuseUnknownArguments($arguments);
+
+		// System → Clear Cache's own gate.
+		$this->requireCoreAction($actor, 'core.manage', 'com_cache', 'clear the cache');
 
 		$group    = trim((string) ($arguments['group'] ?? ''));
 		$clientId = array_key_exists('client_id', $arguments) ? (int) $arguments['client_id'] : null;

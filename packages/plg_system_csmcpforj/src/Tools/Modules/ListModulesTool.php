@@ -74,8 +74,11 @@ final class ListModulesTool extends AbstractTool
 		if ($scope === 'admin') {
 			$query->where($this->readAccessCondition($actor, 'a'));
 		} elseif ($scope === 'site') {
+			// A module assigned to no page at all is never on the site either.
 			$query->where($this->db->quoteName('a.client_id') . ' = 0')
-				->where($this->readSiteCondition($actor, 'a', 'published', [1], true));
+				->where($this->readSiteCondition($actor, 'a', 'published', [1], true))
+				->where('EXISTS (SELECT 1 FROM ' . $this->db->quoteName('#__modules_menu', 'mm') . ' WHERE '
+					. $this->db->quoteName('mm.moduleid') . ' = ' . $this->db->quoteName('a.id') . ')');
 		}
 
 		$limit = isset($arguments['limit']) ? max(1, min(500, (int) $arguments['limit'])) : 100;

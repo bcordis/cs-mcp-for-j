@@ -92,6 +92,34 @@ $s = src($tools . 'Extensions/InstallExtensionTool.php');
 check(str_contains($s, "\$scheme !== 'https'"), 'install_extension: https only');
 check(str_contains($s, 'SafeFetch::publicAddresses('), 'install_extension: public host check');
 check(before($s, 'SafeFetch::publicAddresses(', 'InstallerHelper::downloadPackage('), 'install_extension: host checked before download');
+$d = substr($s, (int) strpos($s, 'private function downloadPackage('));
+check(before($d, "dispatch('onInstallerBeforePackageDownload', \$event)", 'SafeFetch::get($url'), 'install_extension: installer plugins (download keys) run before the download');
+check(str_contains($d, "if (!function_exists('curl_init') || (bool) \$app->get('proxy_enable')) {") && substr_count($s, 'InstallerHelper::downloadPackage($url)') === 1, 'install_extension: Joomla\'s own download only without curl or behind a proxy');
+$fetch = static fn (string $method, mixed ...$args): mixed => (new \ReflectionMethod($sf, $method))->invoke(null, ...$args);
+check($fetch('bareHost', 'https://WWW.Example.com/x') === 'example.com' && $fetch('bareHost', 'https://cdn.example.com/x') === 'cdn.example.com', 'SafeFetch: headers go to the same host, www. or not');
+check($fetch('absolute', '/b.zip', 'https://example.com:8443/a') === 'https://example.com:8443/b.zip' && $fetch('absolute', '/b.zip', 'https://example.com/a') === 'https://example.com/b.zip', 'SafeFetch: a relative redirect keeps host and port');
+$f = src($admin . 'Helper/SafeFetch.php');
+check(str_contains($f, "self::bareHost(\$url) === \$home ? \$options : array_diff_key(\$options, ['headers' => 1])"), 'SafeFetch: no headers for another host');
+foreach (['http://example.com/a.zip' => [], 'https://u:p@example.com/a.zip' => [], 'https://example.com:8443/a.zip' => [], 'https://127.0.0.1:8443/a.zip' => ['any_port' => true], 'https://10.0.0.1/a.zip' => ['any_port' => true]] as $u => $o) {
+	$refused = false;
+	try {
+		$fetch('fetchOnce', $u, 1000, $o);
+	} catch (\RuntimeException $e) {
+		$refused = true;
+	}
+	check($refused, "SafeFetch refuses $u");
+}
+
+// clear_cache: System → Clear Cache's own gate.
+$s = src($tools . 'System/ClearCacheTool.php');
+check(before($s, "\$this->requireCoreAction(\$actor, 'core.manage', 'com_cache'", '$this->cleanStore('), 'clear_cache asks for the Clear Cache screen\'s permission');
+
+// Modules assigned to no page are never on the site.
+check(str_contains(src($tools . 'Modules/ListModulesTool.php'), "->where('EXISTS (SELECT 1 FROM ' . \$this->db->quoteName('#__modules_menu', 'mm')") && str_contains(src($tools . 'Modules/GetModuleTool.php'), '&& $this->moduleHasPage((int) $row[\'id\'])'), 'modules: an unassigned module is not shown as a site module');
+
+// Permissions: groups above the ones new users join count too.
+$s = src($tools . 'Permissions/SetComponentPermissionTool.php');
+check(str_contains($s, '$this->joinGroupsAndParents()') && str_contains($s, "\$db->quoteName('p.lft') . ' <= ' . \$db->quoteName('g.lft')"), 'permissions: parents of the join groups are checked');
 check(str_contains(src($admin . 'Helper/SafeFetch.php'), '$ips  = self::publicAddresses($host);'), 'SafeFetch downloads use the same check');
 
 // get_user include_profile: other plugins' credentials are redacted.
@@ -227,6 +255,13 @@ $s = src($admin . 'OAuth/OAuthServer.php');
 check(str_contains($s, 'private const MAX_REDIRECT_URI_LENGTH = 2000;'), 'MAX_REDIRECT_URI_LENGTH = 2000');
 check(substr_count($s, 'strlen($uri) > self::MAX_REDIRECT_URI_LENGTH') === 2, 'redirect URI length checked for registration and CIMD');
 
+// Registrations nobody approved are removed after a while; approved ones stay.
+$s = src($admin . 'OAuth/OAuthServer.php');
+check(before($s, '$db->insertObject(self::T_CODES, $codeRow);', 'self::markApproved((string) $client->client_id);'), 'an approved app is marked when its code is made');
+$p = substr($s, (int) strpos($s, 'private static function purgeUnapprovedClients()'), 1400);
+check(str_contains($p, "\$db->quoteName('approved') . ' IS NULL'") && str_contains($p, '$none(self::T_CODES)') && str_contains($p, '$none(self::T_TOKENS)'), 'clean-up leaves apps that were approved or hold codes or tokens');
+check(before($s, 'ADD COLUMN `approved`', 'SET `approved` = `created`'), 'apps registered before the update count as approved');
+
 // Logs: the protection audit trail is deleted / cleared by Super Users only.
 $s = src($admin . 'Controller/LogsController.php');
 foreach (['auth.protection_changed', 'auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'protections.api_refused', 'restricted', 'restricted.switched_on', 'restricted.auto_off', 'log.cleared', 'log.deleted'] as $e) {
@@ -245,7 +280,8 @@ $s = src($admin . 'MCP/AbstractTool.php');
 $f = substr($s, (int) strpos($s, 'protected function csmcpApplyFormTextFilters('), 2400);
 check(str_contains($f, 'ComponentHelper::filterText($value)'), 'form filter: fallback is filterText');
 check(str_contains($f, "['password', 'password1', 'password2']"), 'form filter: fallback leaves passwords alone');
-check(str_contains($f, '(password[12]?|passwd|pwd|secret|client_secret|api_?key|private_?key|token|access_?token|refresh_?token|dlid|download_?key)$/i') && str_contains($f, '$data[$key] = $walk($value);'), 'form filter: fallback skips secret-named keys at any depth');
+check(str_contains($f, '(password[12]?|passwd|pwd|secret|client_secret|api_?key|private_?key|token|access_?token|refresh_?token|dlid|download_?key)$/i') && str_contains($f, '$data[$key] = $noForm($value);'), 'form filter: fallback skips secret-named keys at any depth');
+check((bool) preg_match('/if \(\$value === null\) \{\s*\$value = \$noForm\(\[\'v\' => FormDataFilter::get\(\$work, \$path\)\]\)\[\'v\'\];/', $s), 'form filter: rows the form could not read are kept, text-filtered, not blanked');
 check($log::isSecretKey('smtp_pass') && $log::isSecretKey('api_key') && !$log::isSecretKey('introtext'), 'isSecretKey is public and sane');
 check(substr_count($f, 'return $noForm($data);') === 4, 'form filter: all four no-form exits use the fallback');
 check(!preg_match('/\n\t\t\treturn \$data;\n\t\t\}(?!;)/', substr($f, 0, (int) strpos($f, 'FormDataFilter::decodeJsonGroups'))), 'form filter: no unfiltered early return');

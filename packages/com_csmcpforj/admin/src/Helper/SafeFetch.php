@@ -29,18 +29,29 @@ final class SafeFetch
 	private const MAX_REDIRECTS = 3;
 
 	/**
+	 * $options, for downloads other than an upload (install_extension):
+	 *  - headers: list of "Name: value" lines, sent only to the address's own
+	 *    host (with or without www.), never to a host it redirects to;
+	 *  - user_agent, timeout (seconds), redirects (how many are followed);
+	 *  - any_port: true allows an https port other than 443.
+	 *
+	 * @param array{headers?: list<string>, user_agent?: string, timeout?: int, redirects?: int, any_port?: bool} $options
+	 *
 	 * @return array{body: string, content_type: string, filename: string, url: string}
 	 *
 	 * @throws \RuntimeException with a message fit for the AI app
 	 */
-	public static function get(string $url, int $maxBytes): array
+	public static function get(string $url, int $maxBytes, array $options = []): array
 	{
 		if (!function_exists('curl_init')) {
 			throw new \RuntimeException('this site\'s PHP has no curl extension, so it cannot download files from an address. Send the file as content_base64 instead.');
 		}
 
-		for ($hop = 0; $hop <= self::MAX_REDIRECTS; $hop++) {
-			$result = self::fetchOnce($url, $maxBytes);
+		$max  = (int) ($options['redirects'] ?? self::MAX_REDIRECTS);
+		$home = self::bareHost($url);
+
+		for ($hop = 0; $hop <= $max; $hop++) {
+			$result = self::fetchOnce($url, $maxBytes, self::bareHost($url) === $home ? $options : array_diff_key($options, ['headers' => 1]));
 
 			if ($result['location'] === '') {
 				return [
@@ -54,11 +65,17 @@ final class SafeFetch
 			$url = self::absolute($result['location'], $url);
 		}
 
-		throw new \RuntimeException('the address redirected more than ' . self::MAX_REDIRECTS . ' times.');
+		throw new \RuntimeException('the address redirected more than ' . $max . ' times.');
+	}
+
+	/** The address's host in lower case, without a leading "www.". */
+	private static function bareHost(string $url): string
+	{
+		return (string) preg_replace('/^www\./', '', strtolower((string) parse_url($url, PHP_URL_HOST)));
 	}
 
 	/** @return array{body: string, content_type: string, filename: string, location: string} */
-	private static function fetchOnce(string $url, int $maxBytes): array
+	private static function fetchOnce(string $url, int $maxBytes, array $options = []): array
 	{
 		$parts = strlen($url) <= 4000 ? parse_url($url) : false;
 
@@ -68,7 +85,9 @@ final class SafeFetch
 		if (isset($parts['user']) || isset($parts['pass'])) {
 			throw new \RuntimeException('the address contains a user name or password.');
 		}
-		if (isset($parts['port']) && (int) $parts['port'] !== 443) {
+		$port = (int) ($parts['port'] ?? 443);
+
+		if ($port !== 443 && empty($options['any_port'])) {
 			throw new \RuntimeException('the address uses a port other than 443.');
 		}
 
@@ -83,15 +102,16 @@ final class SafeFetch
 		$ch       = curl_init($url);
 
 		curl_setopt_array($ch, [
-			CURLOPT_RESOLVE        => [$bare . ':443:' . $pin],
+			CURLOPT_RESOLVE        => [$bare . ':' . $port . ':' . $pin],
 			CURLOPT_PROTOCOLS      => CURLPROTO_HTTPS,
 			CURLOPT_FOLLOWLOCATION => false,
 			CURLOPT_PROXY          => '',
 			CURLOPT_CONNECTTIMEOUT => 5,
-			CURLOPT_TIMEOUT        => 60,
+			CURLOPT_TIMEOUT        => (int) ($options['timeout'] ?? 60),
 			CURLOPT_SSL_VERIFYPEER => true,
 			CURLOPT_SSL_VERIFYHOST => 2,
-			CURLOPT_USERAGENT      => 'MCP for J upload (Joomla)',
+			CURLOPT_USERAGENT      => (string) ($options['user_agent'] ?? 'MCP for J upload (Joomla)'),
+			CURLOPT_HTTPHEADER     => array_values($options['headers'] ?? []),
 			CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$headers): int {
 				$pos = strpos($line, ':');
 				if ($pos !== false) {
@@ -124,7 +144,7 @@ final class SafeFetch
 		curl_close($ch);
 
 		if ($tooLarge) {
-			throw new \RuntimeException('the file is larger than the ' . round($maxBytes / 1048576, 1) . ' MB upload limit.');
+			throw new \RuntimeException('the file is larger than the ' . round($maxBytes / 1048576, 1) . ' MB limit.');
 		}
 
 		if (in_array($status, [301, 302, 303, 307, 308], true) && !empty($headers['location'])) {
@@ -134,7 +154,7 @@ final class SafeFetch
 		if ($ok === false || $status !== 200) {
 			throw new \RuntimeException($ok === false
 				? 'downloading it failed (' . mb_substr($error, 0, 150) . ').'
-				: 'downloading it returned HTTP ' . $status . ' (the link may have expired; attach the file again).');
+				: 'downloading it returned HTTP ' . $status . ' (the link may have expired; try again with a fresh one).');
 		}
 
 		return [
@@ -153,7 +173,7 @@ final class SafeFetch
 
 		$b = parse_url($base);
 
-		return 'https://' . $b['host'] . (str_starts_with($location, '/') ? $location : '/' . $location);
+		return 'https://' . $b['host'] . (isset($b['port']) ? ':' . $b['port'] : '') . (str_starts_with($location, '/') ? $location : '/' . $location);
 	}
 
 	/** The file name from a Content-Disposition header, or ''. */

@@ -110,6 +110,17 @@ final class GetModuleTool extends AbstractTool
 		return ToolResult::json($row);
 	}
 
+	/** Assigned to at least one page (or all): a module with none is never on the site. */
+	private function moduleHasPage(int $id): bool
+	{
+		return (int) $this->db->setQuery(
+			$this->db->getQuery(true)
+				->select('COUNT(*)')
+				->from($this->db->quoteName('#__modules_menu'))
+				->where($this->db->quoteName('moduleid') . ' = ' . $id)
+		)->loadResult() > 0;
+	}
+
 	/**
 	 * Super Users: any module. With the Modules screen: the admin list's
 	 * Access rule. Otherwise: site modules the site would show them.
@@ -122,7 +133,8 @@ final class GetModuleTool extends AbstractTool
 			'all'   => true,
 			'admin' => self::readLevelAllowed($actor, $row['access']),
 			default => (int) $row['client_id'] === 0
-				&& self::readRowOnSite($actor, $row, 'published', [1], self::readNowUtc()),
+				&& self::readRowOnSite($actor, $row, 'published', [1], self::readNowUtc())
+				&& $this->moduleHasPage((int) $row['id']),
 		};
 	}
 }

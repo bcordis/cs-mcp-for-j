@@ -97,6 +97,11 @@ check($u(['new_usertype' => '8'] + $stored, ['allowUserRegistration' => true]), 
 check(!$u(['new_usertype' => '8'] + $stored, ['allowUserRegistration' => '0']), 'registration off allowed');
 check(!$u(['new_usertype' => '8'] + $stored, ['allowUserRegistration' => '1', 'new_usertype' => '2']), 'registration on and new group fixed in the same call allowed');
 check(!$u(['new_usertype' => '8'] + $stored, ['mail_to_admin' => '1']), 'unrelated options allowed even if stored state is odd');
+check(!$u(['new_usertype' => '8', 'allowUserRegistration' => '1', 'enforce_2fa_options' => 0, 'mfatrycount' => 10, 'neverMFAUserGroups' => ['4', '5']] + $stored,
+	['new_usertype' => 8, 'allowUserRegistration' => true, 'mfatrycount' => '10', 'neverMFAUserGroups' => [5, 4], 'minimum_length' => 14]), 'options sent back unchanged are not refused');
+check($u(['neverMFAUserGroups' => ['4', '5']] + $stored, ['neverMFAUserGroups' => ['4', '5', '8']]), 'a changed two-factor option is refused');
+check($u($stored, ['mfatrycount' => 99]), 'a two-factor option that was not stored is refused');
+check(!$p('root.1', 6, 'core.login.api', 1, 1), 'setting a permission to what it already is allowed');
 
 // 3. Plugins kept on.
 $d = static fn (string $type, string $folder, string $element): bool => PrivilegeGuard::disableRefusal($type, $folder, $element) !== null;

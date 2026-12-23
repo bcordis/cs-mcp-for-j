@@ -699,24 +699,20 @@ abstract class AbstractTool implements ToolInterface
 		// Passwords and other secret-named values, at any depth, are never
 		// text-filtered (password fields use filter="raw"; keys and tokens are
 		// not HTML).
-		$noForm = static function (array $data): array {
-			$walk = static function (array $data) use (&$walk): array {
-				foreach ($data as $key => $value) {
-					if (is_string($key) && (in_array($key, ['password', 'password1', 'password2'], true) || preg_match('/(^|[._-])(password[12]?|passwd|pwd|secret|client_secret|api_?key|private_?key|token|access_?token|refresh_?token|dlid|download_?key)$/i', $key) === 1)) {
-						continue;
-					}
-
-					if (is_array($value)) {
-						$data[$key] = $walk($value);
-					} elseif (is_string($value)) {
-						$data[$key] = (string) \Joomla\CMS\Component\ComponentHelper::filterText($value);
-					}
+		$noForm = static function (array $data) use (&$noForm): array {
+			foreach ($data as $key => $value) {
+				if (is_string($key) && (in_array($key, ['password', 'password1', 'password2'], true) || preg_match('/(^|[._-])(password[12]?|passwd|pwd|secret|client_secret|api_?key|private_?key|token|access_?token|refresh_?token|dlid|download_?key)$/i', $key) === 1)) {
+					continue;
 				}
 
-				return $data;
-			};
+				if (is_array($value)) {
+					$data[$key] = $noForm($value);
+				} elseif (is_string($value)) {
+					$data[$key] = (string) \Joomla\CMS\Component\ComponentHelper::filterText($value);
+				}
+			}
 
-			return $walk($data);
+			return $data;
 		};
 
 		if (!method_exists($model, 'getForm')) {
@@ -754,6 +750,13 @@ abstract class AbstractTool implements ToolInterface
 
 			foreach ($plan['form'] as $path) {
 				$value = FormDataFilter::get($filtered, $path);
+
+				// Rows the form could not read (a field that would not load, a
+				// subform sent as text that isn't JSON) are kept, text-filtered,
+				// instead of being saved as empty.
+				if ($value === null) {
+					$value = $noForm(['v' => FormDataFilter::get($work, $path)])['v'];
+				}
 
 				if (!is_array($value)) {
 					$value = is_scalar($value) ? (string) $value : '';
