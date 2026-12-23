@@ -46,7 +46,8 @@ final class SetComponentPermissionTool extends AbstractTool
 			. 'Use list_component_permissions first to see the current state and discover the '
 			. 'permission names this component supports. On root.1, granting core.admin, core.manage, '
 			. 'core.login.admin, core.login.api or core.api to any group, or any right to Public, Guest or '
-			. 'Registered, is refused: a Super User does that in the Joomla admin. Super Users only.';
+			. 'Registered, is refused, and so is granting anything on com_csmcpforj (who may use MCP): a Super User does that '
+			. 'in the Joomla admin. Super Users only.';
 	}
 
 	public function getInputSchema(): array
@@ -170,20 +171,16 @@ final class SetComponentPermissionTool extends AbstractTool
 	}
 
 	/**
-	 * The groups new users and guests join (com_users options) and the groups
-	 * above them: a right given to a parent group reaches them as well.
+	 * The groups new users and guests join (com_users options), Public, Guest
+	 * and Registered, and the groups above all of them: a right given to a
+	 * parent group reaches them as well.
 	 *
 	 * @return list<int>
 	 */
 	private function joinGroupsAndParents(): array
 	{
-		$ids = PrivilegeGuard::joinGroups(ComponentHelper::getParams('com_users')->toArray());
-
-		if ($ids === []) {
-			return [];
-		}
-
-		$db = $this->db;
+		$ids = array_merge(array_keys(PrivilegeGuard::BASE_GROUPS), PrivilegeGuard::joinGroups(ComponentHelper::getParams('com_users')->toArray()));
+		$db  = $this->db;
 
 		return array_values(array_unique(array_merge($ids, array_map('intval', $db->setQuery(
 			$db->getQuery(true)

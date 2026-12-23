@@ -232,7 +232,21 @@ final class InstallExtensionTool extends AbstractTool
 			// The package host must be a public address, not this server's own
 			// network (the same rule as upload_media's downloads).
 			try {
-				SafeFetch::publicAddresses((string) $parts['host']);
+				if ($this->throughProxy()) {
+					// The proxy looks names up, and this server often can't: only
+					// names and addresses that are plainly local are refused here.
+					// A last part that is a number is another way to write an IP address.
+					$host = rtrim(trim(strtolower((string) $parts['host']), '[]'), '.');
+
+					if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+						SafeFetch::publicAddresses($host);
+					} elseif (!str_contains($host, '.') || preg_match('/\.(localhost|local|internal|lan|home|intranet|\d+|0x[0-9a-f]*)$/', $host) === 1) {
+						throw new \RuntimeException('the host name is a local one, which this site will not download from.');
+					}
+				} elseif (!function_exists('curl_init')) {
+					// SafeFetch checks every address itself; Joomla's download doesn't.
+					SafeFetch::publicAddresses((string) $parts['host']);
+				}
 
 				$downloadedName = $this->downloadPackage($url, $tmpPath);
 			} catch (\RuntimeException $e) {
@@ -271,7 +285,8 @@ final class InstallExtensionTool extends AbstractTool
 	 * address can't lead on to this server's own network.
 	 *
 	 * Joomla's own download is used where SafeFetch can't be: PHP without curl,
-	 * and sites that reach the web through a proxy (Global Configuration).
+	 * and sites that reach the web through a proxy (throughProxy()). There the
+	 * addresses it is redirected to are not checked.
 	 *
 	 * @return string|false the file name in tmp_path
 	 *
@@ -281,7 +296,7 @@ final class InstallExtensionTool extends AbstractTool
 	{
 		$app = Factory::getApplication();
 
-		if (!function_exists('curl_init') || (bool) $app->get('proxy_enable')) {
+		if (!function_exists('curl_init') || $this->throughProxy()) {
 			return InstallerHelper::downloadPackage($url);
 		}
 
@@ -315,6 +330,22 @@ final class InstallExtensionTool extends AbstractTool
 		}
 
 		return File::write($tmpPath . '/' . $name, $file['body']) ? $name : false;
+	}
+
+	/** Outgoing requests go through a proxy: Global Configuration, or the server's environment (curl reads it). */
+	private function throughProxy(): bool
+	{
+		if ((bool) Factory::getApplication()->get('proxy_enable')) {
+			return true;
+		}
+
+		foreach (['https_proxy', 'HTTPS_PROXY', 'all_proxy', 'ALL_PROXY'] as $name) {
+			if ((string) getenv($name) !== '') {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

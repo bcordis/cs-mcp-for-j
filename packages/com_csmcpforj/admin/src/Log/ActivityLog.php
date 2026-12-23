@@ -98,9 +98,13 @@ final class ActivityLog
 	 * record of a change that did happen is in none of these: it stays until
 	 * the retention period is over. Only Super Users, and people they gave the
 	 * restricted tools, can cause those rows, so nobody else can fill the
-	 * table with them.
+	 * table with them; of the uses of restricted tools the newest
+	 * MAX_RESTRICTED_USES stay.
 	 */
 	private const EVICTION_ORDER = ['anonymous_info', 'anonymous_problem', 'refused_credential', 'ordinary', 'attempt'];
+
+	/** Uses of restricted tools kept when the log is full: the newest ones. */
+	private const MAX_RESTRICTED_USES = 10000;
 
 	public const THROTTLE_NOTE = ' (Limit reached: more entries like this from this address are not logged for the next hour.)';
 
@@ -393,14 +397,41 @@ final class ActivityLog
 				->where($db->quoteName('created') . ' < ' . $db->quote(gmdate('Y-m-d H:i:s', time() - $days * 86400)))
 		)->execute();
 
-		foreach (self::EVICTION_ORDER as $kind) {
-			$excess = (int) $db->setQuery(
-				$db->getQuery(true)
-					->select('COUNT(*)')
-					->from($db->quoteName(self::TABLE))
-			)->loadResult() - self::MAX_ROWS;
+		$excess = static fn (): int => (int) $db->setQuery(
+			$db->getQuery(true)
+				->select('COUNT(*)')
+				->from($db->quoteName(self::TABLE))
+		)->loadResult() - self::MAX_ROWS;
 
-			if ($excess <= 0) {
+		if ($excess() <= 0) {
+			return;
+		}
+
+		// Each use of a restricted tool leaves a line, and a tool can be used
+		// over and over: only the newest ones keep their place in a full log.
+		$uses     = $db->quoteName('event') . ' = ' . $db->quote('restricted');
+		$lastKept = (int) $db->setQuery(
+			$db->getQuery(true)
+				->select($db->quoteName('id'))
+				->from($db->quoteName(self::TABLE))
+				->where($uses)
+				->order($db->quoteName('id') . ' DESC')
+				->setLimit(1, self::MAX_RESTRICTED_USES)
+		)->loadResult();
+
+		if ($lastKept > 0) {
+			$db->setQuery(
+				$db->getQuery(true)
+					->delete($db->quoteName(self::TABLE))
+					->where($uses)
+					->where($db->quoteName('id') . ' <= ' . $lastKept)
+			)->execute();
+		}
+
+		foreach (self::EVICTION_ORDER as $kind) {
+			$over = $excess();
+
+			if ($over <= 0) {
 				return;
 			}
 
@@ -430,7 +461,7 @@ final class ActivityLog
 			$cutoff = (int) $db->setQuery(
 				$ofKind($db->getQuery(true)->select($db->quoteName('id'))->from($db->quoteName(self::TABLE)))
 					->order($db->quoteName('id') . ' ASC')
-					->setLimit(1, $excess - 1)
+					->setLimit(1, $over - 1)
 			)->loadResult();
 
 			if ($cutoff === 0) {

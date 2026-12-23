@@ -279,18 +279,22 @@ final class MediaUploadLink
 			. '|' . self::apiTokenSeed((int) $user->id), true);
 	}
 
-	/** The user's Joomla API token seed (empty when they have none), so a token reset kills their links. */
+	/**
+	 * The user's Joomla API token seed and whether the token is on (empty when
+	 * they have none), so resetting the token or switching it off kills their links.
+	 */
 	private static function apiTokenSeed(int $userId): string
 	{
 		$db = Factory::getContainer()->get(DatabaseInterface::class);
 
-		return (string) $db->setQuery(
+		return implode('|', $db->setQuery(
 			$db->getQuery(true)
 				->select($db->quoteName('profile_value'))
 				->from($db->quoteName('#__user_profiles'))
 				->where($db->quoteName('user_id') . ' = ' . $userId)
-				->where($db->quoteName('profile_key') . ' = ' . $db->quote('joomlatoken.token'))
-		)->loadResult();
+				->where($db->quoteName('profile_key') . ' IN (' . $db->quote('joomlatoken.token') . ',' . $db->quote('joomlatoken.enabled') . ')')
+				->order($db->quoteName('profile_key') . ' ASC')
+		)->loadColumn() ?: []);
 	}
 
 	/**

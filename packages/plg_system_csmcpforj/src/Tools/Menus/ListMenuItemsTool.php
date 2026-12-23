@@ -71,10 +71,13 @@ final class ListMenuItemsTool extends AbstractTool
 		}
 
 		// Only what Joomla would show this account: the admin list's Access
-		// rule with the Menus screen, otherwise the site's published menus.
+		// rule with the Menus screen, in the menus they may manage; otherwise
+		// the site's published menus.
 		$scope = $this->readScope($actor, 'com_menus');
 		if ($scope === 'admin') {
-			$query->where($this->readAccessCondition($actor, 'a'));
+			$menus = $this->readMenuTypes($actor);
+			$query->where($this->readAccessCondition($actor, 'a'))
+				->where($menus === [] ? '1 = 0' : $this->db->quoteName('a.menutype') . ' IN (' . implode(',', array_map([$this->db, 'quote'], $menus)) . ')');
 		} elseif ($scope === 'site') {
 			$query->where($this->db->quoteName('a.client_id') . ' = 0')
 				->where($this->readSiteCondition($actor, 'a', 'published', [1], true));

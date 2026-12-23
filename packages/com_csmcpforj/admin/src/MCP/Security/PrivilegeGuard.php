@@ -16,11 +16,15 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\MCP\Security;
  * lasting control of the site to someone else, or hides what was done:
  *
  *  - set_component_permission: granting site-wide admin rights on the root
- *    asset, or granting anything there to Public, Guest or Registered;
+ *    asset, or granting anything there to Public, Guest or Registered, or
+ *    granting anything on MCP for J itself (who may use MCP);
  *  - set_component_params on com_users: making new or guest users members of
  *    a group with admin rights;
  *  - set_extension_enabled: switching off sign-in, two-factor or action log
  *    plugins.
+ *
+ * Creating a user, or adding one to a group, stays possible for a Super User:
+ * that is visible in the Users list, and is what create_user is for.
  *
  * Each is still possible in the Joomla admin, where a person sees it. The
  * rules are pure (Joomla lookups come in as callables) so
@@ -58,6 +62,10 @@ final class PrivilegeGuard
 
 	/** com_users options that name the group new or guest users get. */
 	public const USER_GROUP_OPTIONS = ['new_usertype' => 2, 'guest_usergroup' => 1];
+
+	/** What the Users options screen shows for a two-factor option that was never saved (config.xml), key in lower case. */
+	private const USERS_MFA_DEFAULTS = ['forcemfausergroups' => '', 'nevermfausergroups' => '', 'mfaonsilent' => '0',
+		'silentresponses' => 'cookie, passwordless', 'mfatrycount' => '10', 'mfatrytime' => '1'];
 
 	/** com_users two-factor options (lower-case) that are not changed through MCP. */
 	public const USERS_MFA_OPTIONS = ['forcemfausergroups', 'nevermfausergroups', 'mfaonsilent', 'silentresponses', 'mfatrycount', 'mfatrytime'];
@@ -132,6 +140,13 @@ final class PrivilegeGuard
 		$action = self::name($permission);
 		$base   = self::BASE_GROUPS[$groupId] ?? (in_array($groupId, array_map('intval', $extraBase), true) ? 'a group new users or guests get their rights from' : null);
 
+		// Who may use MCP, and write through it, is for a person to decide, not
+		// for the app that is connected through it.
+		if (explode('.', $asset)[0] === 'com_csmcpforj' || str_starts_with($action, 'csmcpforj.')) {
+			return 'Refused: rights on MCP for J (' . $action . ' on ' . $asset . ') decide who may use and write through MCP, '
+				. 'so MCP does not grant them to any group.' . self::ADMIN_HINT;
+		}
+
 		if ($asset !== self::ROOT_ASSET) {
 			$component = explode('.', $asset)[0];
 
@@ -177,7 +192,9 @@ final class PrivilegeGuard
 		// An option sent with the value it already has changes nothing: AI apps
 		// often send back everything they read.
 		foreach ($patch as $key => $value) {
-			if (self::sameOption($stored[$key] ?? self::USER_GROUP_OPTIONS[$key] ?? null, $value)) {
+			$default = self::USERS_MFA_DEFAULTS[strtolower((string) $key)] ?? null;
+
+			if (self::sameOption($stored[$key] ?? $default, $value) || ($default === '' && $value === [] && empty($stored[$key]))) {
 				unset($patch[$key]);
 			}
 		}
@@ -338,11 +355,14 @@ final class PrivilegeGuard
 	{
 		$ids = [];
 
-		foreach (is_array($value) ? $value : [$value] as $item) {
+		$list = is_array($value) ? $value : [$value];
+
+		// Every number in it counts, however deep.
+		array_walk_recursive($list, static function (mixed $item) use (&$ids): void {
 			if (is_scalar($item) && (int) $item > 0) {
 				$ids[] = (int) $item;
 			}
-		}
+		});
 
 		return $ids;
 	}

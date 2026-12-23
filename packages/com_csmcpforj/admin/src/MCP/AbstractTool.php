@@ -701,14 +701,17 @@ abstract class AbstractTool implements ToolInterface
 		// not HTML).
 		$noForm = static function (array $data) use (&$noForm): array {
 			foreach ($data as $key => $value) {
-				if (is_string($key) && (in_array($key, ['password', 'password1', 'password2'], true) || preg_match('/(^|[._-])(password[12]?|passwd|pwd|secret|client_secret|api_?key|private_?key|token|access_?token|refresh_?token|dlid|download_?key)$/i', $key) === 1)) {
+				if (is_string($key) && FormDataFilter::isSecretName($key)) {
 					continue;
 				}
 
 				if (is_array($value)) {
 					$data[$key] = $noForm($value);
 				} elseif (is_string($value)) {
-					$data[$key] = (string) \Joomla\CMS\Component\ComponentHelper::filterText($value);
+					// Options sent as JSON text: filtering the text would break its
+					// quotes, so the names and values in it are filtered instead.
+					$filter     = static fn (string $s): string => (string) \Joomla\CMS\Component\ComponentHelper::filterText($s);
+					$data[$key] = FormDataFilter::cleanJsonText($value, $filter) ?? $filter($value);
 				}
 			}
 
@@ -751,10 +754,11 @@ abstract class AbstractTool implements ToolInterface
 			foreach ($plan['form'] as $path) {
 				$value = FormDataFilter::get($filtered, $path);
 
-				// Rows the form could not read (a field that would not load, a
-				// subform sent as text that isn't JSON) are kept, text-filtered,
-				// instead of being saved as empty.
-				if ($value === null) {
+				// Rows of a repeatable field the form could not read (it would
+				// not load, or they were sent as text that isn't JSON) are kept,
+				// text-filtered, instead of being saved as empty. For any other
+				// field null is the filter's own answer.
+				if ($value === null && FormDataFilter::isSubform($xml, $path)) {
 					$value = $noForm(['v' => FormDataFilter::get($work, $path)])['v'];
 				}
 

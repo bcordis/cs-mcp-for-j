@@ -100,6 +100,89 @@ final class FormDataFilter
 		return $plan;
 	}
 
+	/** A field name whose value is a password, key or token: those are never text-filtered. */
+	public static function isSecretName(string $name): bool
+	{
+		return preg_match('/(^|[._-])(password[12]?|passwd|pwd|secret|client_secret|api_?key|private_?key|token|access_?token|refresh_?token|dlid|download_?key)$/i', $name) === 1;
+	}
+
+	/**
+	 * A JSON object or list sent as text, with $clean run on every name and
+	 * text value in it (passwords, keys and tokens are left as they are), or
+	 * null when the text isn't one. Text in which $clean changes nothing comes
+	 * back byte for byte. Otherwise it is written back with no "<", ">" or "&"
+	 * in it (they become JSON escapes), so it can't be markup wherever it is
+	 * printed, while it still reads the same as JSON. JSON that can be read but
+	 * not cleaned (names PHP can't hold) comes back as an empty object.
+	 *
+	 * @param callable(string): string $clean
+	 */
+	public static function cleanJsonText(string $text, callable $clean): ?string
+	{
+		$isJson = preg_match('/^\s*[\[{]/', $text) === 1;
+		$data   = $isJson ? json_decode($text) : null;
+
+		if (!is_array($data) && !is_object($data)) {
+			return $isJson && is_array(json_decode($text, true)) ? '{}' : null;
+		}
+
+		$walk = static function (mixed $value) use (&$walk, $clean): mixed {
+			if (is_string($value)) {
+				return $clean($value);
+			}
+
+			if (is_array($value)) {
+				return array_map($walk, $value);
+			}
+
+			if (is_object($value)) {
+				$out = new \stdClass();
+
+				foreach (get_object_vars($value) as $name => $item) {
+					$name  = (string) $name;
+					$plain = $clean($name);
+
+					// PHP has no property whose name starts with a null byte.
+					if (!str_starts_with($plain, "\0")) {
+						$out->{$plain} = is_string($item) && self::isSecretName($name) ? $item : $walk($item);
+					}
+				}
+
+				return $out;
+			}
+
+			return $value;
+		};
+
+		$cleaned = $walk($data);
+
+		if ($cleaned == $data && serialize($cleaned) === serialize($data) && $clean($text) === $text) {
+			return $text;
+		}
+
+		// Partial output: a number too large for JSON becomes 0.
+		$json = json_encode($cleaned, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
+
+		return $json === false ? '{}' : $json;
+	}
+
+	/** Whether the form's field at $path is a subform (a repeatable field). */
+	public static function isSubform(\SimpleXMLElement $xml, array $path): bool
+	{
+		$is = false;
+
+		foreach ($xml->xpath('//field[@name][not(ancestor::field/form/*)]') ?: [] as $field) {
+			$at   = array_map('strval', $field->xpath('ancestor::fields[@name]/@name') ?: []);
+			$at[] = (string) $field['name'];
+
+			if ($at === $path) {
+				$is = strtolower(trim((string) $field['type'])) === 'subform';
+			}
+		}
+
+		return $is;
+	}
+
 	/**
 	 * Option groups (params, attribs, images, urls, metadata...) that arrive
 	 * as JSON text are decoded so their fields can be filtered like any

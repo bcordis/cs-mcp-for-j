@@ -71,8 +71,21 @@ final class ArgumentSecretGuard
 	{
 		$out = [];
 
+		// A Joomla API token is base64 of "sha256:<user>:<key>": the text inside
+		// it, and the key alone, are the token too.
+		foreach ($secrets as $secret) {
+			$plain = base64_decode($secret, true);
+
+			if (is_string($plain) && preg_match('/^[a-z0-9]+:\d+:([A-Fa-f0-9]{32,})$/', $plain, $m) === 1) {
+				$secrets[] = $plain;
+				$secrets[] = $m[1];
+			}
+		}
+
 		foreach ($secrets as $secret) {
 			$out[] = $secret;
+			$out[] = bin2hex($secret);
+			$out[] = rawurlencode(rawurlencode($secret));
 			// Percent-encoding hex can be either case (%2F or %2f).
 			foreach ([rawurlencode($secret), urlencode($secret)] as $encoded) {
 				$out[] = $encoded;

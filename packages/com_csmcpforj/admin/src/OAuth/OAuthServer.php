@@ -2023,12 +2023,16 @@ final class OAuthServer
 
 		// Touch last_used at most every five minutes, to keep writes down.
 		if (empty($row->last_used) || strtotime((string) $row->last_used . ' UTC') < time() - 300) {
-			$db->setQuery(
-				$db->getQuery(true)
-					->update($db->quoteName(self::T_TOKENS))
-					->set($db->quoteName('last_used') . ' = ' . $db->quote(self::sqlDate()))
-					->where($db->quoteName('id') . ' = ' . (int) $row->id)
-			)->execute();
+			try {
+				$db->setQuery(
+					$db->getQuery(true)
+						->update($db->quoteName(self::T_TOKENS))
+						->set($db->quoteName('last_used') . ' = ' . $db->quote(self::sqlDate()))
+						->where($db->quoteName('id') . ' = ' . (int) $row->id)
+				)->execute();
+			} catch (\Throwable $e) {
+				// Only a note of when it was used: the token itself is valid.
+			}
 		}
 
 		return ['user_id' => (int) $row->user_id, 'client_id' => (string) $row->client_id];
@@ -2361,13 +2365,8 @@ final class OAuthServer
 			UNIQUE KEY `idx_client_id` (`client_id`),
 			KEY `idx_created_ip` (`created_ip`, `created`)
 		) ' . $charset)->execute();
-
-		// 2.19.1: when someone first allowed the app. Whether the apps already
-		// registered were ever allowed is not known, so they all count as such.
-		if (!\array_key_exists('approved', $db->getTableColumns(self::T_CLIENTS))) {
-			$db->setQuery('ALTER TABLE ' . $db->quoteName(self::T_CLIENTS) . ' ADD COLUMN `approved` datetime NULL DEFAULT NULL')->execute();
-			$db->setQuery('UPDATE ' . $db->quoteName(self::T_CLIENTS) . ' SET `approved` = `created`')->execute();
-		}
+		// A table made before 2.19.1 gets the `approved` column from the package
+		// script (script.php): during an update this class may still be the old one.
 
 		$db->setQuery('CREATE TABLE IF NOT EXISTS ' . $db->quoteName(self::T_CODES) . ' (
 			`id` int unsigned NOT NULL AUTO_INCREMENT,

@@ -95,6 +95,12 @@ final class GetArticleTool extends AbstractTool
 		}
 		unset($row['category_access'], $row['category_published']);
 
+		// The note and the author's login name are on the admin and edit
+		// screens only, never on the site.
+		if ($this->readScope($actor, 'com_content') === 'site' && !$this->articleEditable($actor, $row)) {
+			$row['note'] = $row['author_username'] = null;
+		}
+
 		// The JSON columns as objects. An empty column comes back as {} rather
 		// than [] so the shape matches what update_article accepts.
 		foreach (['images', 'urls', 'attribs', 'metadata'] as $column) {

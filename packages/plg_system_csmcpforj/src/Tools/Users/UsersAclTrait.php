@@ -71,6 +71,12 @@ trait UsersAclTrait
 		$this->requireCanEditTargetUser($actor, $targetId);
 	}
 
+	/** The user form would store another name than the one sent: refuse, so nobody signs up as someone they didn't type. */
+	private static function usernameRefusal(): string
+	{
+		return 'Nothing was saved. The username has characters Joomla does not allow: no HTML, and none of < > " \' % ; ( ) & \\.';
+	}
+
 	/**
 	 * Whether a tool may hand back the API token text of a user.
 	 *

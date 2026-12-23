@@ -61,6 +61,7 @@ final class GetModuleTool extends AbstractTool
 		// A module's settings are only on its admin screen, never on the
 		// site, and can hold things like service keys.
 		if ($scope === 'site') {
+			$row                  = self::readWithoutAdminColumns($row);
 			$row['params']        = null;
 			$row['params_hidden'] = 'The module\'s settings need access to the Modules admin screen.';
 		}

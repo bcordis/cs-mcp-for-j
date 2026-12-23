@@ -17,6 +17,7 @@ use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Cybersalt\Plugin\System\Csmcpforj\Tools\Articles\ArticleAclTrait;
 use Cybersalt\Plugin\System\Csmcpforj\Tools\Users\UsersAclTrait;
 use Joomla\CMS\Form\Form;
+use Joomla\CMS\Language\Multilanguage;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\User\User;
 use Joomla\Database\ParameterType;
@@ -48,6 +49,7 @@ final class SetFieldValueTool extends AbstractTool
 	use ArticleAclTrait;
 	use UsersAclTrait;
 	use FieldValueSafetyTrait;
+	use FieldValuesTrait;
 
 	/** @var array<string, Form> One-field forms by filter, built once per call. */
 	private array $filterForms = [];
@@ -97,7 +99,7 @@ final class SetFieldValueTool extends AbstractTool
 
 		$field = $this->db->setQuery(
 			$this->db->getQuery(true)
-				->select($this->db->quoteName(['f.id', 'f.type', 'f.context', 'f.access', 'f.fieldparams', 'f.state', 'f.group_id']))
+				->select($this->db->quoteName(['f.id', 'f.type', 'f.context', 'f.access', 'f.fieldparams', 'f.state', 'f.group_id', 'f.language', 'f.only_use_in_subform']))
 				->select($this->db->quoteName(['g.state', 'g.access'], ['group_state', 'group_access']))
 				->from($this->db->quoteName('#__fields', 'f'))
 				->join('LEFT', $this->db->quoteName('#__fields_groups', 'g') . ' ON ' . $this->db->quoteName('g.id') . ' = ' . $this->db->quoteName('f.group_id'))
@@ -142,6 +144,11 @@ final class SetFieldValueTool extends AbstractTool
 
 		// The item must exist and the caller must be allowed to edit it.
 		$this->requireCanEditFieldItem($actor, (string) $field['context'], $itemId);
+
+		if (!$actor->authorise('core.admin') && !$this->fieldOnItemScreen($field, $itemId)) {
+			return ToolResult::error('Custom field ' . $fieldId . ' is not on this item\'s edit screen: it is for other categories or '
+				. 'another language, or only for use in a subform.');
+		}
 
 		if ($hasValues) {
 			if (!is_array($arguments['values']) || !array_is_list($arguments['values'])) {
@@ -236,6 +243,43 @@ final class SetFieldValueTool extends AbstractTool
 			'context'      => $field['context'],
 			'values_count' => count($values),
 		]);
+	}
+
+	/**
+	 * Whether the item's edit screen has the field: not one that is only for
+	 * subforms, for the item's language, and for its category (FieldsModel).
+	 *
+	 * @param array<string, mixed> $field
+	 */
+	private function fieldOnItemScreen(array $field, int $itemId): bool
+	{
+		if ((int) ($field['only_use_in_subform'] ?? 0) === 1) {
+			return false;
+		}
+
+		// A category's own edit screen counts as the category itself (plg_system_fields).
+		$context = (string) $field['context'];
+		$table   = str_ends_with($context, '.categories') ? '#__categories'
+			: (['com_content.article' => '#__content', 'com_contact.contact' => '#__contact_details'][$context] ?? null);
+
+		if ($table === null) {
+			return true;
+		}
+
+		$db   = $this->db;
+		$item = $db->setQuery($db->getQuery(true)
+			->select($db->quoteName([$table === '#__categories' ? 'id' : 'catid', 'language'], ['catid', 'language']))
+			->from($db->quoteName($table))
+			->where($db->quoteName('id') . ' = ' . $itemId))->loadAssoc() ?: ['catid' => 0, 'language' => '*'];
+
+		$language = (string) $field['language'];
+
+		// FieldsHelper::getFields() looks at the language on multilingual sites only.
+		if (Multilanguage::isEnabled() && !in_array($language, ['', '*'], true) && !in_array((string) $item['language'], ['', '*', $language], true)) {
+			return false;
+		}
+
+		return isset($this->fieldsApplyingToCategory([(int) $field['id']], (int) $item['catid'])[(int) $field['id']]);
 	}
 
 	/**

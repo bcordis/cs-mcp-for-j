@@ -248,6 +248,45 @@ class Pkg_csmcpforjInstallerScript implements InstallerScriptInterface
 				$class::ensureSchema(Factory::getContainer()->get(DatabaseInterface::class));
 			}
 		}
+
+		$this->ensureApprovedColumn();
+	}
+
+	/**
+	 * 2.19.1: #__csmcpforj_oauth_clients.approved, when someone first allowed
+	 * the app. Here and not in OAuthServer::ensureSchema(), because an update
+	 * that runs through the site or the API has the old class in memory.
+	 *
+	 * Whether the apps already registered were ever allowed is not known, so
+	 * they all count as allowed: the column is added with a date as its default,
+	 * which fills the existing rows in the same statement, and only then gets
+	 * NULL as the default for new ones. Safe to run again at any point.
+	 */
+	private function ensureApprovedColumn(): void
+	{
+		$db = Factory::getContainer()->get(DatabaseInterface::class);
+
+		if (stripos($db->getServerType(), 'mysql') === false) {
+			return;
+		}
+
+		$table = '#__csmcpforj_oauth_clients';
+
+		if (!\in_array($db->getPrefix() . 'csmcpforj_oauth_clients', $db->getTableList(), true)) {
+			return;
+		}
+
+		try {
+			if (!\array_key_exists('approved', $db->getTableColumns($table))) {
+				$db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' ADD COLUMN `approved` datetime NULL DEFAULT ' . $db->quote('2026-01-01 00:00:00'))->execute();
+			}
+
+			$db->setQuery('ALTER TABLE ' . $db->quoteName($table) . ' ALTER COLUMN `approved` SET DEFAULT NULL')->execute();
+		} catch (\Throwable $e) {
+			// Without the column nothing is cleaned up, and signing in works as
+			// before: no reason to stop the rest of the update.
+			\Joomla\CMS\Log\Log::add('MCP for J: the approved column could not be added: ' . $e->getMessage(), \Joomla\CMS\Log\Log::WARNING, 'csmcpforj');
+		}
 	}
 
 	/**

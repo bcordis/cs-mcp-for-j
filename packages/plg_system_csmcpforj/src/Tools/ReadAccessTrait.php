@@ -111,11 +111,13 @@ trait ReadAccessTrait
 	}
 
 	/**
-	 * Whether Joomla would show a category (a row with id, access, published
-	 * and created_user_id) to the caller: everything to a Super User; any
-	 * category they may add items to or edit (the edit screens list those);
-	 * with the component's admin screen, its Access rule; otherwise
-	 * published ones in their viewing levels.
+	 * Whether Joomla would show a category (a row with id, access and
+	 * published) to the caller: everything to a Super User; with the
+	 * component's admin screen, any state in their viewing levels; otherwise
+	 * published ones in their viewing levels, plus unpublished ones they may
+	 * add items to, which the category box of the edit screen lists too
+	 * (CategoryeditField: published or unpublished, in the viewing levels,
+	 * with Create).
 	 *
 	 * @param array<string, mixed> $row
 	 */
@@ -125,18 +127,40 @@ trait ReadAccessTrait
 			return true;
 		}
 
-		$asset = $extension . '.category.' . (int) $row['id'];
-
-		if ($actor->authorise('core.create', $asset) || $actor->authorise('core.edit', $asset)
-			|| ($actor->authorise('core.edit.own', $asset) && (int) ($row['created_user_id'] ?? 0) === (int) $actor->id && (int) $actor->id > 0)) {
-			return true;
-		}
-
 		if (!self::readLevelAllowed($actor, $row['access'] ?? -1)) {
 			return false;
 		}
 
-		return $scope === 'admin' || (int) ($row['published'] ?? 0) === 1;
+		$published = (int) ($row['published'] ?? 0);
+
+		return $scope === 'admin' || $published === 1
+			|| ($published === 0 && $actor->authorise('core.create', $extension . '.category.' . (int) $row['id']));
+	}
+
+	/**
+	 * The menus whose items the Menus screen shows the caller: those they have
+	 * Access Administration Interface on (ItemsModel).
+	 *
+	 * @return list<string>
+	 */
+	private function readMenuTypes(User $actor): array
+	{
+		$db    = $this->db;
+		$types = [];
+
+		foreach ($db->setQuery($db->getQuery(true)->select($db->quoteName(['id', 'menutype']))->from($db->quoteName('#__menu_types')))->loadAssocList() ?: [] as $menu) {
+			if ($actor->authorise('core.manage', 'com_menus.menu.' . (int) $menu['id'])) {
+				$types[] = (string) $menu['menutype'];
+			}
+		}
+
+		return $types;
+	}
+
+	/** Take out what Joomla shows on its admin screens only (the note, a login name). */
+	private static function readWithoutAdminColumns(array $row, array $columns = ['note']): array
+	{
+		return array_diff_key($row, array_flip($columns));
 	}
 
 	/**
@@ -181,11 +205,7 @@ trait ReadAccessTrait
 			return true;
 		}
 
-		// Editable by them (ArticleAclTrait::requireArticleEdit's rule).
-		$asset = 'com_content.article.' . (int) $row['id'];
-
-		if ($actor->authorise('core.edit', $asset)
-			|| ((int) $actor->id > 0 && $actor->authorise('core.edit.own', $asset) && (int) $row['created_by'] === (int) $actor->id)) {
+		if ($this->articleEditable($actor, $row)) {
 			return true;
 		}
 
@@ -208,6 +228,15 @@ trait ReadAccessTrait
 
 		return in_array((int) $row['state'], [1, 2], true)
 			&& self::readInPublishWindow($row['publish_up'], $row['publish_down'], self::readNowUtc());
+	}
+
+	/** Editable by the caller (ArticleAclTrait::requireArticleEdit's rule). */
+	private function articleEditable(User $actor, array $row): bool
+	{
+		$asset = 'com_content.article.' . (int) $row['id'];
+
+		return $actor->authorise('core.edit', $asset)
+			|| ((int) $actor->id > 0 && $actor->authorise('core.edit.own', $asset) && (int) $row['created_by'] === (int) $actor->id);
 	}
 
 	/**

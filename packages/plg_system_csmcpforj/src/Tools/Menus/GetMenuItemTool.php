@@ -55,6 +55,10 @@ final class GetMenuItemTool extends AbstractTool
 		if (!$row || !$this->menuItemReadable($actor, $row)) {
 			return ToolResult::error('Menu item ' . $id . ' not found, or your account may not see it.');
 		}
+		if ($this->readScope($actor, 'com_menus') === 'site') {
+			$row = self::readWithoutAdminColumns($row);
+		}
+
 		$row['params'] = $row['params'] ? json_decode((string) $row['params'], true) : null;
 
 		// Language associations — the Associations tab of the edit screen.
@@ -83,7 +87,8 @@ final class GetMenuItemTool extends AbstractTool
 
 	/**
 	 * Super Users: any item. With the Menus screen: the admin list's Access
-	 * rule. Otherwise: what the site's menus show them.
+	 * rule, in the menus they may manage. Otherwise: what the site's menus
+	 * show them.
 	 *
 	 * @param array<string, mixed> $row
 	 */
@@ -91,7 +96,8 @@ final class GetMenuItemTool extends AbstractTool
 	{
 		return match ($this->readScope($actor, 'com_menus')) {
 			'all'   => true,
-			'admin' => self::readLevelAllowed($actor, $row['access']),
+			'admin' => self::readLevelAllowed($actor, $row['access'])
+				&& in_array(strtolower((string) $row['menutype']), array_map('strtolower', $this->readMenuTypes($actor)), true),
 			default => (int) $row['client_id'] === 0 && (int) $row['id'] > 1
 				&& self::readRowOnSite($actor, $row, 'published', [1], self::readNowUtc()),
 		};

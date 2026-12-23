@@ -422,6 +422,16 @@ namespace {
 	ActivityLog::purge($db);
 	$check($db->rows === [], 'purge: the retention period applies to every entry');
 
+	// Uses of restricted tools: the newest 10,000 keep their place, and don't
+	// cost the ordinary entries theirs.
+	$db = new FakeDb();
+	$row($db, 40, 'restricted.switched_on');
+	$row($db, 3000, 'tools/call', 'success');
+	$row($db, 18000, 'restricted');
+	ActivityLog::purge($db);
+	$check($have($db, 'restricted') === 10000 && $have($db, 'tools/call') === 3000 && $have($db, 'restricted.switched_on') === 40, 'purge: a flood of restricted tool calls keeps its newest 10,000 and nothing else is lost');
+	$check(min(array_keys(array_filter($db->rows, static fn ($r) => $r->event === 'restricted'))) === 3041 + 8000, 'purge: the oldest uses are the ones that go');
+
 	// Clear All leaves who cleared it.
 	$logs = (string) file_get_contents(dirname(__DIR__) . '/packages/com_csmcpforj/admin/src/Controller/LogsController.php');
 	$check((bool) preg_match("/TRUNCATE TABLE.{0,300}'log\.cleared'/s", $logs), 'Clear All: the new log starts with who cleared it');

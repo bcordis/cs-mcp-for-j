@@ -126,6 +126,15 @@ final class CreateUserTool extends AbstractTool
 			$data['profile'] = $this->userProfilePatch($arguments['profile']);
 		}
 
+		// The user form's filters (name, username, e-mail, params), as the
+		// Users screen runs them; passwords use filter="raw" and pass as sent.
+		$model = $this->getModel('com_users', 'User');
+		$data  = $this->csmcpApplyFormTextFilters($model, $data);
+
+		if ((string) $data['username'] !== $username) {
+			return ToolResult::error(self::usernameRefusal());
+		}
+
 		// The new id is found by username after the save (below). If that
 		// username already belonged to someone, the save fails with
 		// USERNAME_INUSE but the lookup would still find the OLD account and
@@ -141,16 +150,12 @@ final class CreateUserTool extends AbstractTool
 			return ToolResult::error('The username "' . $username . '" is already in use (user ' . $taken . ').');
 		}
 
-		$model = $this->getModel('com_users', 'User');
-
 		// A third-party onUserAfterSave listener can throw after the row is stored:
 		// Kunena's asks KunenaFactory::getApplication(), whose return type excludes
 		// ApiApplication, so every new user died here with a TypeError (#55).
 		// Listeners ordered after it do not run, hence the warning below.
 		try {
-			// The user form's filters (name, username, e-mail, params), as the
-			// Users screen runs them; passwords use filter="raw" and pass as sent.
-			$ok    = (bool) $model->save($this->csmcpApplyFormTextFilters($model, $data));
+			$ok    = (bool) $model->save($data);
 			$error = (string) ($model->getError() ?: '');
 		} catch (\Throwable $e) {
 			$ok    = false;

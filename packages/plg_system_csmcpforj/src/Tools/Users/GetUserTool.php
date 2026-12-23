@@ -19,10 +19,11 @@ final class GetUserTool extends AbstractTool
 {
 	/**
 	 * Profile keys whose value is a credential: the last part of the key (after
-	 * the plugin's prefix) names a token, secret, password, passphrase, seed or
-	 * key. Their values are never returned, only whether they are set.
+	 * the plugin's prefix) names a token, secret, password, passphrase, seed,
+	 * licence or key. Their values are never returned, only whether they are
+	 * set. Matched after isSecretProfileKey() split camelCase names.
 	 */
-	private const SECRET_PROFILE_KEY = '/(^|[._-])(api_?)?(private_?|access_?|auth_?|refresh_?|secret_?)?(token|secret|pass(word|wd|phrase)?|pwd|seed|otp|otep|key|apikey|hash)s?$/i';
+	private const SECRET_PROFILE_KEY = '/(^|[._-])(api_?)?(private_?|access_?|auth_?|refresh_?|secret_?)?(token|secret|pass(word|wd|phrase)?|pwd|seed|otp|otep|key|apikey|hash|licen[cs]e|oauth|bearer|credential)s?_?\d*$/i';
 
 	use UsersAclTrait;
 	use UserProfileTrait;
@@ -164,6 +165,31 @@ final class GetUserTool extends AbstractTool
 		], $rows);
 	}
 
+	/** Whether a profile key names a credential, camelCase names (googleApiKey) included. */
+	public static function isSecretProfileKey(string $key): bool
+	{
+		$split = (string) preg_replace('/([a-z0-9])([A-Z])/', '$1_$2', $key);
+
+		return preg_match(self::SECRET_PROFILE_KEY, $key) === 1 || preg_match(self::SECRET_PROFILE_KEY, $split) === 1;
+	}
+
+	/** Whether a profile value is JSON that holds a credential under such a key. */
+	public static function holdsSecret(string $value): bool
+	{
+		$data = preg_match('/^\s*[\[{]/', $value) === 1 ? json_decode($value, true) : null;
+		$walk = static function (array $data) use (&$walk): bool {
+			foreach ($data as $key => $item) {
+				if (is_array($item) ? $walk($item) : (is_string($key) && (string) $item !== '' && self::isSecretProfileKey($key))) {
+					return true;
+				}
+			}
+
+			return false;
+		};
+
+		return is_array($data) && $walk($data);
+	}
+
 	/**
 	 * Returns all #__user_profiles rows for the user. The joomlatoken.token
 	 * secret, and any other plugin's value whose key names a token, secret,
@@ -186,7 +212,7 @@ final class GetUserTool extends AbstractTool
 			$key   = (string) $row['profile_key'];
 			$value = (string) $row['profile_value'];
 
-			if ($key === 'joomlatoken.token' || preg_match(self::SECRET_PROFILE_KEY, $key) === 1) {
+			if ($key === 'joomlatoken.token' || self::isSecretProfileKey($key) || self::holdsSecret($value)) {
 				$out[$key] = $value !== '' ? '[redacted; present]' : '';
 				continue;
 			}

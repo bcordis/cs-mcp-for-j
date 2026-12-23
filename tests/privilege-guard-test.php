@@ -102,6 +102,18 @@ check(!$u(['new_usertype' => '8', 'allowUserRegistration' => '1', 'enforce_2fa_o
 check($u(['neverMFAUserGroups' => ['4', '5']] + $stored, ['neverMFAUserGroups' => ['4', '5', '8']]), 'a changed two-factor option is refused');
 check($u($stored, ['mfatrycount' => 99]), 'a two-factor option that was not stored is refused');
 check(!$p('root.1', 6, 'core.login.api', 1, 1), 'setting a permission to what it already is allowed');
+foreach ([1, 2, 6, 13] as $g) {
+	foreach (['csmcpforj.use', 'csmcpforj.write', 'CSMCPFORJ.write ', 'core.api', 'core.manage', 'core.delete'] as $a) {
+		check($p('com_csmcpforj', $g, $a, 1), "$a on MCP for J for group $g refused");
+	}
+}
+check($p('root.1', 6, 'csmcpforj.write', 1), 'MCP rights on root.1 refused');
+check($p('com_csmcpforj', 6, 'csmcpforj.write', null, 0), 'removing a Denied on MCP for J refused');
+check(!$p('com_csmcpforj', 6, 'csmcpforj.write', 0), 'Denied on MCP for J allowed');
+check(!$p('com_csmcpforj', 6, 'csmcpforj.write', null, 1), 'taking away a right on MCP for J allowed');
+check(!$u($stored, ['mfatrycount' => 10, 'mfaonsilent' => 0, 'neverMFAUserGroups' => [], 'silentresponses' => 'cookie, passwordless']), 'two-factor options sent back at their defaults are not refused');
+check($u($stored, ['neverMFAUserGroups' => ['8']]), 'a two-factor exemption is refused');
+check($u($stored, ['new_usertype' => [['8']]]), 'a group inside a nested list is seen');
 
 // 3. Plugins kept on.
 $d = static fn (string $type, string $folder, string $element): bool => PrivilegeGuard::disableRefusal($type, $folder, $element) !== null;

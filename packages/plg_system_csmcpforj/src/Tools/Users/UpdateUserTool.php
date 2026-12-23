@@ -201,7 +201,14 @@ final class UpdateUserTool extends AbstractTool
 
 		// The user form's filters (name, username, e-mail, params), as the
 		// Users screen runs them; passwords use filter="raw" and pass as sent.
-		if (!$model->save($this->csmcpApplyFormTextFilters($model, $data))) {
+		$sent = $data['username'] ?? null;
+		$data = $this->csmcpApplyFormTextFilters($model, $data);
+
+		if ($sent !== null && (string) $data['username'] !== (string) $sent) {
+			return ToolResult::error(self::usernameRefusal());
+		}
+
+		if (!$model->save($data)) {
 			return ToolResult::error('com_users rejected the update: ' . $model->getError());
 		}
 

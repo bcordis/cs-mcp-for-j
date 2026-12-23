@@ -31,8 +31,9 @@ final class SafeFetch
 	/**
 	 * $options, for downloads other than an upload (install_extension):
 	 *  - headers: list of "Name: value" lines, sent only to the address's own
-	 *    host (with or without www.), never to a host it redirects to;
-	 *  - user_agent, timeout (seconds), redirects (how many are followed);
+	 *    host and port (with or without www.), never to a host it redirects to;
+	 *  - user_agent, timeout (seconds, for all redirects together), redirects
+	 *    (how many are followed);
 	 *  - any_port: true allows an https port other than 443.
 	 *
 	 * @param array{headers?: list<string>, user_agent?: string, timeout?: int, redirects?: int, any_port?: bool} $options
@@ -47,11 +48,21 @@ final class SafeFetch
 			throw new \RuntimeException('this site\'s PHP has no curl extension, so it cannot download files from an address. Send the file as content_base64 instead.');
 		}
 
-		$max  = (int) ($options['redirects'] ?? self::MAX_REDIRECTS);
-		$home = self::bareHost($url);
+		$url      = self::normalise($url);
+		$max      = (int) ($options['redirects'] ?? self::MAX_REDIRECTS);
+		$home     = self::bareHost($url);
+		$deadline = microtime(true) + (int) ($options['timeout'] ?? 60);
 
 		for ($hop = 0; $hop <= $max; $hop++) {
-			$result = self::fetchOnce($url, $maxBytes, self::bareHost($url) === $home ? $options : array_diff_key($options, ['headers' => 1]));
+			$left = (int) ceil($deadline - microtime(true));
+
+			if ($left < 1) {
+				throw new \RuntimeException('downloading it took too long.');
+			}
+
+			$same   = self::bareHost($url) === $home;
+			$result = self::fetchOnce($url, $maxBytes, ['timeout' => $left, 'left_home' => !$same && !empty($options['headers'])]
+				+ ($same ? $options : array_diff_key($options, ['headers' => 1])));
 
 			if ($result['location'] === '') {
 				return [
@@ -62,16 +73,56 @@ final class SafeFetch
 				];
 			}
 
-			$url = self::absolute($result['location'], $url);
+			$url = self::normalise(self::absolute($result['location'], $url));
 		}
 
 		throw new \RuntimeException('the address redirected more than ' . $max . ' times.');
 	}
 
-	/** The address's host in lower case, without a leading "www.". */
+	/** The address's host in lower case, without a leading "www.", and its port. */
 	private static function bareHost(string $url): string
 	{
-		return (string) preg_replace('/^www\./', '', strtolower((string) parse_url($url, PHP_URL_HOST)));
+		return preg_replace('/^www\./', '', strtolower((string) parse_url($url, PHP_URL_HOST))) . ':' . (parse_url($url, PHP_URL_PORT) ?: 443);
+	}
+
+	/**
+	 * The address as it goes on the wire: spaces and other characters outside
+	 * ASCII percent-encoded, no #fragment, and a host name in ASCII, so the
+	 * name that is checked is the name curl connects to.
+	 */
+	private static function normalise(string $url): string
+	{
+		if (preg_match('~^(https?://)([^/?#]*)([^#]*)~is', trim($url), $m) !== 1 || str_contains($m[2], '@')) {
+			return trim($url);
+		}
+
+		$host = $m[2];
+		$port = '';
+
+		if (preg_match('/^(.*):(\d*)$/s', $host, $p) === 1 && !str_ends_with($host, ']')) {
+			[, $host, $port] = $p;
+		}
+
+		if (preg_match('/[^\x21-\x7E]/', $host) === 1) {
+			try {
+				$ascii = match (true) {
+					function_exists('idn_to_ascii')                              => idn_to_ascii($host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46),
+					class_exists(\Joomla\CMS\String\PunycodeHelper::class) => \Joomla\CMS\String\PunycodeHelper::toPunycode($host),
+					default                                                      => false,
+				};
+			} catch (\Throwable) {
+				$ascii = false;
+			}
+
+			$host = is_string($ascii) ? $ascii : '%';
+		}
+
+		if (preg_match('/^(\[[0-9a-f:.]+\]|[a-z0-9._-]+)$/i', $host) !== 1) {
+			throw new \RuntimeException('the host name in the address is not valid.');
+		}
+
+		return $m[1] . $host . ($port !== '' ? ':' . $port : '')
+			. preg_replace_callback('/[^\x21-\x7E]/', static fn (array $c): string => rawurlencode($c[0]), $m[3]);
 	}
 
 	/** @return array{body: string, content_type: string, filename: string, location: string} */
@@ -154,7 +205,8 @@ final class SafeFetch
 		if ($ok === false || $status !== 200) {
 			throw new \RuntimeException($ok === false
 				? 'downloading it failed (' . mb_substr($error, 0, 150) . ').'
-				: 'downloading it returned HTTP ' . $status . ' (the link may have expired; try again with a fresh one).');
+				: 'downloading it returned HTTP ' . $status . ' (the link may have expired; try again with a fresh one).'
+					. (!empty($options['left_home']) ? ' The address led to another host, and the download key or header for the first one is not sent there.' : ''));
 		}
 
 		return [
@@ -165,15 +217,28 @@ final class SafeFetch
 		];
 	}
 
+	/** A Location header as a full address, relative ones resolved against $base (RFC 3986). */
 	private static function absolute(string $location, string $base): string
 	{
-		if (preg_match('#^https?://#i', $location)) {
+		$location = trim($location);
+
+		if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $location)) {
 			return $location;
 		}
 
-		$b = parse_url($base);
+		if (str_starts_with($location, '//')) {
+			return 'https:' . $location;
+		}
 
-		return 'https://' . $b['host'] . (isset($b['port']) ? ':' . $b['port'] : '') . (str_starts_with($location, '/') ? $location : '/' . $location);
+		$b      = parse_url($base);
+		$origin = 'https://' . $b['host'] . (isset($b['port']) ? ':' . $b['port'] : '');
+		$path   = ($b['path'] ?? '') === '' ? '/' : $b['path'];
+
+		return $origin . match (true) {
+			str_starts_with($location, '/') => $location,
+			str_starts_with($location, '?') => $path . $location,
+			default                         => substr($path, 0, (int) strrpos($path, '/') + 1) . $location,
+		};
 	}
 
 	/** The file name from a Content-Disposition header, or ''. */

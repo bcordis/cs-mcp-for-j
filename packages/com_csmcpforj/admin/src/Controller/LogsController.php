@@ -113,11 +113,16 @@ final class LogsController extends BaseController
 		// The record of what was done to the protections, refused attempts
 		// included, is the audit trail for the people it names: only a Super
 		// User removes it, and that leaves a line.
+		$protections = (int) $db->setQuery($audit)->loadResult();
+
 		if (!self::isSuperUser()) {
 			$query->whereNotIn($db->quoteName('event'), ActivityLog::AUDIT_EVENTS, ParameterType::STRING);
+
+			if ($protections > 0) {
+				Factory::getApplication()->enqueueMessage(Text::_('COM_CSMCPFORJ_LOGS_PROTECTION_ENTRIES_KEPT'), 'warning');
+			}
+
 			$protections = 0;
-		} else {
-			$protections = (int) $db->setQuery($audit)->loadResult();
 		}
 
 		$db->setQuery($query)->execute();

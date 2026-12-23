@@ -147,12 +147,14 @@ namespace {
 	check(!$p->category($author, ['published' => 0] + $cat, 'site'), 'unpublished category hidden on the site rule');
 	check($p->category($manager, ['published' => 0] + $cat, 'admin'), 'unpublished category visible on the admin rule');
 	check(!$p->category($manager, ['access' => 3] + $cat, 'admin'), 'admin rule still needs the Access level');
-	check($p->category($author, ['id' => 9, 'published' => 0, 'access' => 3] + $cat, 'site'), 'a category they may add articles to is visible');
+	check($p->category($author, ['id' => 9, 'published' => 0] + $cat, 'site'), 'an unpublished category they may add articles to is visible');
+	check(!$p->category($author, ['id' => 9, 'published' => 0, 'access' => 3] + $cat, 'site'), '... but not outside their viewing levels');
+	check(!$p->category($author, ['id' => 9, 'access' => 3] + $cat, 'site'), '... nor a published one outside them');
+	check(!$p->category($author, ['id' => 9, 'published' => -2] + $cat, 'site'), '... nor a trashed one');
 	check($p->category($super, ['published' => -2, 'access' => 3] + $cat, 'all'), 'Super User sees any category');
 
-	$editOwn = new User(7, ['com_content.category.5' => ['core.edit.own']], [1]);
-	check($p->category($editOwn, ['published' => 0, 'created_user_id' => 7] + $cat, 'site'), 'own category with Edit Own is visible');
-	check(!$p->category($editOwn, ['published' => 0] + $cat, 'site'), 'someone else\'s unpublished category is not');
+	$editor = new User(7, ['com_content.category.5' => ['core.edit', 'core.edit.own']], [1]);
+	check(!$p->category($editor, ['published' => 0, 'created_user_id' => 7] + $cat, 'site'), 'Edit alone does not show an unpublished category: categories are edited in the admin only');
 
 	// The SQL form of the site rule.
 	$sql = $p->siteSql($author);

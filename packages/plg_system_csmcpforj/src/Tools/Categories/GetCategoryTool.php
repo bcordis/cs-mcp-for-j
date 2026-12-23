@@ -62,6 +62,10 @@ final class GetCategoryTool extends AbstractTool
 			return ToolResult::error('Category ' . $id . ' not found, or your account may not see it.');
 		}
 
+		if ($this->readScope($actor, $ext) === 'site') {
+			$row = self::readWithoutAdminColumns($row);
+		}
+
 		// Tags live in #__contentitem_tag_map under '<extension>.category'
 		// (the alias update_category saves them with), not on the row.
 		$row['tags'] = $this->itemTags((string) $row['extension'] . '.category', $id);

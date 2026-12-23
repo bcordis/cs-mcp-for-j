@@ -94,7 +94,33 @@ check($has('clean', ['title']), 'title (no filter) gets the default clean');
 check($has('clean', ['note']), 'an empty filter attribute counts as no filter');
 check($has('form', ['content']), 'filterText field goes through the form');
 check($has('form', ['link']), 'filter="url" field goes through the form');
+// Options sent as JSON text: names and values are cleaned, the JSON stays JSON.
+$strip = static fn (string $s): string => strip_tags($s);
+$json  = FormDataFilter::cleanJsonText('{"t":"<a href=\"https:\/\/x.org\">y<\/a>","n":{},"l":[],"token":"<script>x</script>","<b>k</b>":1,"q":"a & \"b\" é"}', $strip);
+check($json !== null && !str_contains($json, '<') && json_decode($json) == (object) ['t' => 'y', 'n' => (object) [], 'l' => [], 'token' => '<script>x</script>', 'k' => 1, 'q' => 'a & "b" é'], 'cleanJsonText cleans names and values, keeps {} and [] and quotes');
+$json = FormDataFilter::cleanJsonText('{"t":"<p>kept</p>"}', static fn (string $s): string => $s);
+check($json === '{"t":"<p>kept</p>"}', 'cleanJsonText leaves HTML the filter allows');
+check(FormDataFilter::cleanJsonText('just text', $strip) === null && FormDataFilter::cleanJsonText('{broken', $strip) === null && FormDataFilter::cleanJsonText('"x"', $strip) === null, 'cleanJsonText takes objects and lists only');
+$hidden = json_encode(['header' => '<script>alert(1)</script>'], JSON_HEX_TAG);
+check(!str_contains($hidden, '<') && json_decode((string) FormDataFilter::cleanJsonText($hidden, $strip), true) === ['header' => 'alert(1)'], 'cleanJsonText sees markup written as JSON escapes');
+$json = FormDataFilter::cleanJsonText(json_encode(['smtp_password' => 'ab<9xYz', 'note' => '<b>n</b>']), $strip);
+check(!str_contains((string) $json, '<') && json_decode((string) $json, true) === ['smtp_password' => 'ab<9xYz', 'note' => 'n'], 'cleanJsonText leaves a password as it is, without markup in the text');
+$plainJson = '{ "a" : 1.50, "n":{}, "l":[], "u":"https:\/\/x.org\/é" }';
+check(FormDataFilter::cleanJsonText($plainJson, $strip) === $plainJson, 'cleanJsonText gives ordinary JSON back byte for byte');
+check(json_decode((string) FormDataFilter::cleanJsonText(json_encode(["<b>\0x" => 1, 'k' => '<i>v</i>']), static fn (string $s): string => str_replace(['<b>', '<i>', '</i>'], '', $s)), true) === ['k' => 'v'], 'cleanJsonText drops a name that starts with a null byte');
+$u = chr(92) . 'u';
+$h = '"h":"' . $u . '003cscript' . $u . '003ealert(1)"}';
+check(json_decode((string) FormDataFilter::cleanJsonText('{"n":1e999,' . $h, $strip), true) === ['n' => 0, 'h' => 'alert(1)'], 'cleanJsonText cleans JSON with a number that is too large');
+check(FormDataFilter::cleanJsonText('{"' . $u . '0000a":1,' . $h, $strip) === '{}', 'cleanJsonText empties JSON with a name PHP can\'t hold');
+foreach (['password', 'password2', 'smtp_password', 'api_key', 'client.token'] as $n) {
+	check(FormDataFilter::isSecretName($n), "$n is a secret name");
+}
+foreach (['title', 'keywords', 'tokenized', 'code', 'monkey'] as $n) {
+	check(!FormDataFilter::isSecretName($n), "$n is not");
+}
+
 check($has('form', ['rows']), 'subform with no filter goes through the form (its rows have their own filters)');
+check(FormDataFilter::isSubform($xml, ['rows']) && !FormDataFilter::isSubform($xml, ['inner']) && !FormDataFilter::isSubform($xml, ['title']), 'isSubform names the subform fields only');
 check($has('clean', ['assigned']), 'list with no filter gets the default clean');
 check($has('clean', ['params', 'header_class']), 'no-filter field in a fields group gets the default clean');
 check(!$has('clean', ['publish_up']) && !$has('form', ['publish_up']), 'user_utc is not run');

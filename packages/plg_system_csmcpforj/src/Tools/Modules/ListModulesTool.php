@@ -85,6 +85,11 @@ final class ListModulesTool extends AbstractTool
 		$query->setLimit($limit);
 
 		$rows = $this->db->setQuery($query)->loadAssocList() ?: [];
+
+		if ($scope === 'site') {
+			$rows = array_map(static fn (array $row): array => self::readWithoutAdminColumns($row), $rows);
+		}
+
 		return ToolResult::json(['count' => count($rows), 'modules' => $rows]);
 	}
 }
