@@ -274,9 +274,15 @@ namespace {
 			return true;
 		}
 
+		/** One write in fifty also purges old rows (at random): the query builder's calls, and an empty log. */
 		public function __call(string $name, array $args): mixed
 		{
-			throw new \RuntimeException('not needed here');
+			return match ($name) {
+				'getQuery', 'setQuery', 'select', 'from', 'where', 'delete', 'execute' => $this,
+				'quoteName', 'quote' => $args[0],
+				'loadResult' => 0,
+				default => throw new \RuntimeException('not needed here: ' . $name),
+			};
 		}
 	};
 	$last = static fn (): string => $plain(end(Factory::$db->rows));
