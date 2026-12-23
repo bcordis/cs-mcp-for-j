@@ -1,5 +1,38 @@
 # Changelog
 
+## 🔒 Version 2.19.1 (December 22, 2026)
+
+Some AI requests that worked before are now refused, with a message saying why; a Super User can still do each of them in the Joomla admin. Tools follow Joomla's own permissions in more places, and permission, sign-in and logging changes that could open up a site are no longer made through MCP. Creating users and putting them in groups works as before. All of it comes from our own security review. Updating is recommended.
+
+### 🔒 Security
+- **Changes that are now made in the Joomla admin only, also when the AI app is connected as a Super User:**
+  - **Permissions:** admin rights, Administrator Login, Web Services Login or Access Web Services in Global Configuration, for any group; any right in Global Configuration for Public, Guest, Registered or a group new users or guests get their rights from; admin rights for those groups on any component; and, for any group, admin access or Options (Access Administration Interface, Configure ACL & Options, Configure Options) on the Installer, Templates, Plugins, Joomla Update, Users, Global Configuration, Languages, Modules, Scheduled Tasks, User Actions Log and MCP for J. Who may use MCP for J, or write through it, is also decided there: a tool no longer allows it to any group.
+  - ⚠️ If your AI app sets up user groups for you, that is the one to know about: giving Managers Web Services Login, for example, is now done in System → Global Configuration → Permissions.
+  - **Users → Options:** putting new users or guests in a group with admin rights, allowing registration while new users would join one, and the two-factor authentication settings.
+  - **User groups:** moving Public, Guest, Registered or the group new users join under a group with admin rights. A group with Web Services Login counts as one.
+  - **Plugins:** authentication, two-factor authentication and action log plugins are not switched off or uninstalled (nor is a package that contains one), and their options are not changed. The same goes for switching off User Actions Log and changing its options.
+- **Tools show what Joomla would show.** Tools that read articles, categories, menu items and modules (and an article's or contact's Schema.org data and custom field values) no longer show unpublished, trashed, expired or restricted items to an account that couldn't see them in Joomla. Accounts still see the articles and contacts they may edit, and accounts that can open the matching admin screen (Administrator Login and Access Administration Interface) see what its list shows them. Super Users see everything, as before. A module's settings, notes and authors' login names are shown only to accounts that see them in the Joomla admin. This is about reading: the tools that change categories, menus, modules, fields and tags still check only MCP for J's own Write permission ([#45](https://github.com/cybersalt/cs-mcp-for-j/issues/45)), so give that only to groups you'd trust with those areas.
+- **`set_custom_field_value` needs the right to edit the item** (article, user, contact or category; for anything else, a Super User), and works only for fields the item's edit screen would show that account. Text goes through the field's own Filter, in subform rows too, and URL fields refuse script and data links.
+- **Schema.org tools:** changing an item's schema needs the right to edit the item. The site-wide profile needs Access Administration Interface and Edit on Plugins.
+- **Templates:** changing a style, the default style or a template file needs Joomla's permissions on Templates (Edit, or Edit State for the default style).
+- **`clear_cache`** needs Access Administration Interface on Cache, like System → Clear Cache. Managers don't have it by default.
+- **`install_extension` downloads from public https addresses only**, and every address a download is redirected to is checked too. An http:// address, or one with a user name and password in it, is refused. On a site that reaches the web through a proxy, or whose PHP has no curl extension, redirects are followed without that check.
+- **Scheduled task and user saves** go through the same field filters as their admin forms, and text is also filtered when an item's form can't be loaded. A username with characters Joomla doesn't allow is refused with a message.
+- **`get_private_message`** shows the sender's email address to Super Users only.
+- **`get_user`** hides tokens, passwords and keys that other extensions keep in a user's profile; it still says that they are there. PHP Information in `get_system_information` leaves out more values that look like passwords or keys.
+- **The check that stops an AI app from passing on its own credentials** now also finds them in names and in encoded text.
+- **Logs:** only Super Users can use Clear All, or delete entries about protections and restricted tools, and other entries no longer push those out when the log is full (of the uses of restricted tools, the newest 10,000 stay). More arguments that look like passwords or keys are masked.
+- **Media upload links** made for an app that signed in with OAuth stop working when that app is disconnected, and every upload link stops working when its user's API token is reset or switched off.
+- **OAuth:** a token that can't be checked because of a database error is refused, and apps that registered but that nobody allowed within 30 days are removed.
+- **MCP requests:** at most 10 messages can be sent together in one batch.
+- **Support form:** recent log entries are attached only when you tick the box, with email and IP addresses masked.
+- **Admin messages** show text from other servers and error messages as plain text.
+
+### 🐛 Fixed
+- **`create_module`** answers with the title as it was saved.
+- **Rows for a repeatable field that Joomla's form can't read are kept** (as filtered text) instead of being saved as empty.
+- **The description of Install extensions** in the Options now says that it also covers Joomla updates and language packs, in all 17 languages.
+
 ## 🚀 Version 2.19.0 (December 22, 2026)
 
 **Restricted tools switch themselves off after a set time, MCP for J's protection settings are hardened for saves through Joomla's web services API, several checks are tightened, connections that sign in with OAuth no longer drop when the app renews twice, and a new Diagnostics page shows why a connection stops working.** The OAuth fix and the Diagnostics page were prompted by Brent Cordis's report that OAuth "breaks or refuses to work at some point". Thank you, Brent.
