@@ -57,6 +57,9 @@ final class UninstallExtensionTool extends AbstractTool
 
 	public function requiresPrivilege(): ?string { return 'uninstall'; }
 
+	/** What was removed belongs in the log. */
+	public function getLoggableArguments(): array { return ['elements']; }
+
 	public function getMcpAnnotations(): array
 	{
 		return ['readOnlyHint' => false, 'destructiveHint' => true, 'idempotentHint' => false, 'openWorldHint' => false];

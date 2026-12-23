@@ -73,6 +73,9 @@ final class WriteTemplateFileTool extends AbstractTool
 
 	public function getRequiredPermission(): string { return 'write'; }
 
+	/** Which template file was changed belongs in the log. */
+	public function getLoggableArguments(): array { return ['template', 'path']; }
+
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		// The Templates screen's own gate (Access Administration Interface) + Edit

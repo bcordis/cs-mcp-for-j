@@ -200,6 +200,26 @@ On Joomla 5.4.11 / 6.2.1 and later, Joomla itself also requires **Access Web Ser
 - Text written by site visitors (comments, form submissions) is the easiest way to get instructions in front of an AI model. Leave it out unless the tool is for moderating it, and label it as visitor text when you return it.
 - Joomla's action log entries are usually written by controllers, not models. A write tool that saves through a model must log the change itself.
 
+### What the Logs keep of a call
+
+You don't have to do anything to keep private data out of MCP for J's Logs. By default a call is stored with its record ids, `true` / `false`, and values your schema lists in an `enum`. Any other text or number becomes `[text, 212 characters]` or `[number]`, and an answer only its length. Of an error the Logs keep which known kinds of problem its text names ("not found", "needs confirm", "status 409"), which of your arguments it mentions, and the file and line that called `ToolResult::error()`.
+
+- Put fixed choices in an `enum`, so they show up in the Logs, and use plain words in errors ("… was not found", "Pass confirm: true").
+- Your tool can say more about its arguments with these optional methods. Values under a name like password, token or key stay hidden whatever you list.
+
+```php
+/** Harmless and useful for support, such as the address a package was installed from. Stored as sent. */
+public function getLoggableArguments(): array { return ['url']; }
+
+/** Objects of settings: the names in them are stored, the values as described above. */
+public function getSettingsArguments(): array { return ['params']; }
+
+/** Ids and choices that say something private together (an employee and the leave type "sick"). Left out wherever they appear in the arguments. */
+public function getPrivateArguments(): array { return ['leave_type_id']; }
+```
+
+- An entry your add-on writes itself with `ActivityLog` while a call runs is stored without its text and details, unless its context has `'no_private_text' => true`. Set that only when it holds nothing the app sent and nothing from the site's records. Entries with the source `auth` and the audit events of MCP for J (`ActivityLog::AUDIT_EVENTS`) are always stored as written: don't use those names for your own.
+
 ## 6. Constructors must be cheap
 
 All tools are built on **every** MCP request (including `tools/list` and every single tool call) and on the Options page. A constructor that boots a component, queries the database or reads files slows down every request, for every add-on on the site.

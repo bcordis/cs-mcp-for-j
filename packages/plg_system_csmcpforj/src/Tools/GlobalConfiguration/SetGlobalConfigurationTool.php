@@ -11,6 +11,8 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\GlobalConfiguration;
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
+use Cybersalt\Component\Csmcpforj\Administrator\Log\CallPrivacy;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\User\User;
@@ -61,6 +63,9 @@ final class SetGlobalConfigurationTool extends AbstractTool
 	public function getRequiredPermission(): string { return 'write'; }
 
 	public function requiresPrivilege(): ?string { return 'global_config'; }
+
+	/** The log keeps the names of the settings asked for; what was saved is logged below. */
+	public function getSettingsArguments(): array { return ['settings']; }
 
 	public function getMcpAnnotations(): array
 	{
@@ -174,6 +179,29 @@ final class SetGlobalConfigurationTool extends AbstractTool
 			}
 		}
 
+		$this->gcLog($actor, $report, $fields);
+
 		return ToolResult::json(['ok' => true, 'settings' => $report] + ($messages !== [] ? ['messages' => $messages] : []));
+	}
+
+	/** Who changed which setting: with its values for choices, switches and numbers, only by name for text. */
+	private function gcLog(User $actor, array $report, array $fields): void
+	{
+		$changed = [];
+
+		foreach ($report as $key => $values) {
+			$plain         = in_array($fields[$key]['type'], ['list', 'radio', 'number', 'integer', 'timezone', 'accesslevel', 'databaseconnection', 'sessionhandler', 'cachehandler', 'editors', 'captchaplugins'], true)
+				&& preg_match(CallPrivacy::SECRET_KEYS, (string) $key) !== 1;
+			$changed[$key] = $plain ? ['before' => $values['before'], 'after' => $values['after']] : 'changed';
+		}
+
+		ActivityLog::warning('mcp', 'global_config.changed', 'Global Configuration changed by ' . $actor->username
+			. ' through set_global_configuration: ' . implode(', ', array_keys($changed)) . '.', [
+				'user_id' => (int) $actor->id,
+				'subject' => $this->getName(),
+				'details' => ['changes' => $changed],
+				// Names of Joomla's settings and values from their lists; text settings only by name.
+				'no_private_text' => true,
+			]);
 	}
 }

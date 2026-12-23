@@ -92,6 +92,9 @@ final class InstallExtensionTool extends AbstractTool
 	// Options, so a person switches it on (Tim, 2026-12-10, security review).
 	public function requiresPrivilege(): ?string { return 'install'; }
 
+	/** Where a package came from belongs in the log; anything after a "?" is left out. */
+	public function getLoggableArguments(): array { return ['url', 'path']; }
+
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		if (!$actor->authorise('core.admin', 'com_installer')) {

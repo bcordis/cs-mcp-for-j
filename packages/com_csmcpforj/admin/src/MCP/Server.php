@@ -13,6 +13,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\MCP;
 
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\PermissionHelper;
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
+use Cybersalt\Component\Csmcpforj\Administrator\Log\CallPrivacy;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\ArgumentSecretGuard;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -63,6 +64,12 @@ final class Server
 	 * a diagnosis on a customer site.
 	 */
 	public const SERVER_VERSION           = 'unknown';
+
+	/** A tool's or prompt's own code is running: what it throws may repeat what the app sent. */
+	private bool $running = false;
+
+	/** Where the last tool error was made, for the Logs. */
+	private string $madeAt = '';
 
 	/** @var array<int, string> */
 	private array $categoryFilter;
@@ -134,7 +141,24 @@ final class Server
 		$isNotification = !array_key_exists('id', $message);
 
 		$started = hrtime(true);
+		$this->running = false;
+		$this->madeAt  = '';
 
+		if ($method === 'tools/call' || $method === 'prompts/get') {
+			ActivityLog::beginCall();
+
+			try {
+				return $this->answer($method, $params, $id, $isNotification, $started);
+			} finally {
+				ActivityLog::endCall();
+			}
+		}
+
+		return $this->answer($method, $params, $id, $isNotification, $started);
+	}
+
+	private function answer(string $method, mixed $params, mixed $id, bool $isNotification, int $started): ?array
+	{
 		try {
 			$result = match ($method) {
 				'initialize'                => $this->handleInitialize($params),
@@ -152,11 +176,11 @@ final class Server
 			// Claude Code send server/discover on every connect) and carry on
 			// when told "method not found", so that is not a problem worth a warning.
 			if ($e->getCode() === -32601) {
-				ActivityLog::info('mcp', $method, 'The app asked for "' . mb_substr($method, 0, 64)
+				ActivityLog::info('mcp', CallPrivacy::method($method), 'The app asked for "' . CallPrivacy::method($method)
 					. '", which this server does not offer. It was told so (method not found); apps carry on normally.',
 					$this->logContext($method, $params, $started, ['jsonrpc_error' => $e->getCode()]));
 			} else {
-				ActivityLog::warning('mcp', $method, $this->describeCall($method, $params) . ' refused: ' . $e->getMessage(),
+				ActivityLog::warning('mcp', $method, $this->describeCall($method, $params) . ' refused: ' . $this->refusalForLog($e, $method, $params),
 					$this->logContext($method, $params, $started, ['jsonrpc_error' => $e->getCode()]));
 			}
 
@@ -348,6 +372,15 @@ final class Server
 		return $this->callTool($inner, $innerArgs);
 	}
 
+	private function execute(ToolInterface $tool, array $arguments): array
+	{
+		$this->running = true;
+		$result        = $tool->execute($arguments, $this->actor);
+		$this->madeAt  = $result->isError ? $result->madeAt : '';
+
+		return $result->toArray();
+	}
+
 	private function callTool(string $name, array $arguments): array
 	{
 		$tool = $this->registry->get($name);
@@ -397,20 +430,21 @@ final class Server
 				throw new McpException(-32002, RestrictedTools::refusal($tool, $this->actor));
 			}
 
-			$result = $tool->execute($arguments, $this->actor)->toArray();
+			$result = $this->execute($tool, $arguments);
 
 			ActivityLog::warning('mcp', 'restricted', 'Restricted tool ' . $name . ' (' . $privilege . ') was used by ' . $this->actor->username
 				. (empty($result['isError']) ? '.' : ' and returned an error.'), [
 				'user_id' => (int) $this->actor->id,
 				'subject' => $name,
-				'details' => ['privilege' => $privilege, 'arguments' => ActivityLog::redact($arguments),
-					'result' => mb_substr((string) ($result['content'][0]['text'] ?? ''), 0, 4000)],
+				'no_private_text' => true,
+				'details' => ['privilege' => $privilege, 'arguments' => $this->argumentsForLog($name, $arguments)]
+					+ $this->answerForLog((string) ($result['content'][0]['text'] ?? '')),
 			]);
 
 			return $result;
 		}
 
-		return $tool->execute($arguments, $this->actor)->toArray();
+		return $this->execute($tool, $arguments);
 	}
 
 	private function handlePromptsList(): array
@@ -462,6 +496,7 @@ final class Server
 		}
 
 		ArgumentSecretGuard::assertNoSecretsIn($arguments, $this->secrets);
+		$this->running = true;
 
 		return [
 			'description' => $prompt->getDescription(),
@@ -512,7 +547,7 @@ final class Server
 		}
 
 		if ($method === 'prompts/get') {
-			ActivityLog::info('mcp', 'prompts/get', 'Prompt "' . (is_array($params) ? (string) ($params['name'] ?? '') : '')
+			ActivityLog::info('mcp', 'prompts/get', 'Prompt "' . CallPrivacy::name(is_array($params) ? (string) ($params['name'] ?? '') : '')
 				. '" started for ' . $this->actor->username . '.', $this->logContext($method, $params, $started));
 
 			return;
@@ -526,7 +561,8 @@ final class Server
 			$text = (string) ($result['content'][0]['text'] ?? '');
 
 			ActivityLog::warning('mcp', 'tools/call', $this->describeCall($method, $params) . ' returned an error: '
-				. mb_substr($text, 0, 300), $this->logContext($method, $params, $started, ['result' => mb_substr($text, 0, 4000)]));
+				. (ActivityLog::keepsText() ? CallPrivacy::maskSecrets(mb_substr($text, 0, 300)) : CallPrivacy::reason($text, $this->schemaOf($params))),
+				$this->logContext($method, $params, $started, $this->answerForLog($text) + ($this->madeAt === '' ? [] : ['made_at' => $this->madeAt])));
 
 			return;
 		}
@@ -564,10 +600,92 @@ final class Server
 				$inner = json_decode($inner, true);
 			}
 
-			return [(string) $arguments['name'], is_array($inner) ? $inner : [], $name];
+			return [$this->nameForLog((string) $arguments['name']), is_array($inner) ? $inner : [], $name];
 		}
 
-		return [$name, $arguments, ''];
+		return [$this->nameForLog($name), $arguments, ''];
+	}
+
+	/** A registered tool's name, or what the app made up when it looks like one. */
+	private function nameForLog(string $name): string
+	{
+		return $this->registry->has($name) ? $name : CallPrivacy::name($name);
+	}
+
+	private function schemaOf(mixed $params): array
+	{
+		try {
+			return is_array($params) ? ($this->registry->get($this->unwrapRun($params)[0])?->getInputSchema() ?? []) : [];
+		} catch (Throwable $e) {
+			return [];
+		}
+	}
+
+	/**
+	 * MCP for J's own refusals say which rule applied and are kept, apart from
+	 * a made-up tool name in them. What a running tool or prompt throws is its text.
+	 */
+	private function refusalForLog(McpException $e, string $method, mixed $params): string
+	{
+		if (ActivityLog::keepsText()) {
+			return CallPrivacy::maskSecrets($e->getMessage());
+		}
+
+		if ($this->running) {
+			return CallPrivacy::reason($e->getMessage());
+		}
+
+		$text  = $e->getMessage();
+		$given = is_array($params) && is_scalar($params['name'] ?? null) ? [(string) $params['name']] : [];
+		$inner = is_array($params) && is_array($params['arguments'] ?? null) ? ($params['arguments']['name'] ?? null) : null;
+
+		foreach ([...$given, ...(is_scalar($inner) ? [(string) $inner] : [])] as $name) {
+			$safe = $this->registry->has($name) ? $name : CallPrivacy::name($name);
+
+			if ($name !== '' && $safe !== $name) {
+				$text = str_replace($name, $safe, $text);
+			}
+		}
+
+		return $text;
+	}
+
+	/** A tool's arguments as the log stores them: without private text, unless the site chose to keep it. */
+	private function argumentsForLog(string $name, array $arguments): array
+	{
+		if (ActivityLog::keepsText()) {
+			return ActivityLog::redact($arguments);
+		}
+
+		$tool = $this->registry->get($name);
+
+		if ($tool === null) {
+			return CallPrivacy::summarise($arguments);
+		}
+
+		try {
+			return CallPrivacy::summarise(
+				$arguments,
+				$tool->getInputSchema(),
+				method_exists($tool, 'getLoggableArguments') ? (array) $tool->getLoggableArguments() : [],
+				method_exists($tool, 'getPrivateArguments') ? (array) $tool->getPrivateArguments() : [],
+				method_exists($tool, 'getSettingsArguments') ? (array) $tool->getSettingsArguments() : []
+			);
+		} catch (Throwable $e) {
+			// A broken tool must not cost the entry, nor let through what it wants left out.
+			return ['…' => \count($arguments) . ' arguments, not stored: the tool could not describe them'];
+		}
+	}
+
+	/**
+	 * A tool's answer in the log: its size, and the text only when the site
+	 * chose to keep text. What an error was about is in the summary.
+	 */
+	private function answerForLog(string $text): array
+	{
+		return ActivityLog::keepsText()
+			? ['result' => CallPrivacy::maskSecrets(mb_substr($text, 0, 4000))]
+			: ['result' => '[' . mb_strlen($text) . ' characters]'];
 	}
 
 	private function logContext(string $method, mixed $params, int $started, array $details = []): array
@@ -575,12 +693,14 @@ final class Server
 		$context = [
 			'user_id'    => (int) $this->actor->id,
 			'elapsed_ms' => (int) round((hrtime(true) - $started) / 1e6),
+			// Every summary Server writes is made of names, ids and reason()s.
+			'no_private_text' => true,
 		];
 
 		if ($method === 'tools/call' && is_array($params)) {
 			[$name, $arguments, $via] = $this->unwrapRun($params);
 			$context['subject'] = $name;
-			$details = ['arguments' => ActivityLog::redact($arguments)] + ($via === '' ? [] : ['via' => $via]) + $details;
+			$details = ['arguments' => $this->argumentsForLog($name, $arguments)] + ($via === '' ? [] : ['via' => $via]) + $details;
 		}
 
 		if ($details !== []) {

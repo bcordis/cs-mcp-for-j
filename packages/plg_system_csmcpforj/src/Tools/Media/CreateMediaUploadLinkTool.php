@@ -64,8 +64,10 @@ final class CreateMediaUploadLinkTool extends AbstractTool
 		$target = MediaUploadHelper::resolveFolder(MediaUploadHelper::apiModel(), (string) ($arguments['folder'] ?? 'images'));
 		$link   = MediaUploadLink::create($actor, $target['display']);
 
-		ActivityLog::info('mcp', 'media.upload_link', $actor->username . ' made an upload link for ' . $target['display']
-			. ' (valid ' . $link['minutes'] . ' minutes).', ['user_id' => (int) $actor->id, 'subject' => $target['display']]);
+		$folder = ActivityLog::keepsText() ? $target['display'] : 'a folder';
+
+		ActivityLog::info('mcp', 'media.upload_link', $actor->username . ' made an upload link for ' . $folder
+			. ' (valid ' . $link['minutes'] . ' minutes).', ['user_id' => (int) $actor->id, 'subject' => $folder, 'no_private_text' => true]);
 
 		return ToolResult::json([
 			'ok'          => true,

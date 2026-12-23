@@ -31,7 +31,11 @@ use Joomla\Utilities\IpHelper;
  *     table is missing or the database refuses the write, the entry goes to
  *     PHP's error_log instead, and further writes in this request are skipped.
  *   - Callers never pass tokens, codes, client secrets or PKCE verifiers.
- *     redact() additionally masks secret-looking keys in tool arguments.
+ *   - What an AI app sends to a tool, and what the tool answers, is private
+ *     unless known to be harmless (see CallPrivacy). While a call runs, an
+ *     entry is stored as written only when its writer says it holds no
+ *     private text ('no_private_text' => true in the context); any other is
+ *     stored without its text. Options → Logging can store text, for a while.
  *
  * Status values: success, info, warning, error. Sources: oauth (the
  * authorization server), auth (credentials arriving at the MCP endpoint),
@@ -87,7 +91,7 @@ final class ActivityLog
 	public const AUDIT_EVENTS = [
 		'auth.protection_changed', 'auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'protections.api_refused',
 		'restricted', 'restricted.api_kept', 'restricted.auto_off', 'restricted.clock_started', 'restricted.settings_changed', 'restricted.switched_on',
-		'log.cleared', 'log.deleted',
+		'log.cleared', 'log.deleted', 'options.changed', 'global_config.changed',
 	];
 
 	/** The part of AUDIT_EVENTS where nothing changed: refused, or put back as it was. */
@@ -96,15 +100,14 @@ final class ActivityLog
 	/**
 	 * Over MAX_ROWS, rows go in this order, oldest first (see ofKind()). The
 	 * record of a change that did happen is in none of these: it stays until
-	 * the retention period is over. Only Super Users, and people they gave the
-	 * restricted tools, can cause those rows, so nobody else can fill the
-	 * table with them; of the uses of restricted tools the newest
-	 * MAX_RESTRICTED_USES stay.
+	 * the retention period is over. Those that can be repeated over and over
+	 * have a limit of their own (NEWEST_KEPT), so nobody can fill the table
+	 * with them.
 	 */
 	private const EVICTION_ORDER = ['anonymous_info', 'anonymous_problem', 'refused_credential', 'ordinary', 'attempt'];
 
-	/** Uses of restricted tools kept when the log is full: the newest ones. */
-	private const MAX_RESTRICTED_USES = 10000;
+	/** Of these, the newest ones are kept when the log is full: uses of restricted tools, and settings changed by a tool. */
+	private const NEWEST_KEPT = ['restricted' => 10000, 'options.changed' => 2000, 'global_config.changed' => 2000];
 
 	public const THROTTLE_NOTE = ' (Limit reached: more entries like this from this address are not logged for the next hour.)';
 
@@ -116,6 +119,9 @@ final class ActivityLog
 
 	/** Merged into every entry written during this request (e.g. the OAuth app). */
 	private static array $requestContext = [];
+
+	/** Tools or prompts running, one inside the other. */
+	private static int $inCall = 0;
 
 	public static function success(string $source, string $event, string $summary, array $context = []): void
 	{
@@ -140,12 +146,28 @@ final class ActivityLog
 	/** An error entry carrying the exception's class, message, location and trace. */
 	public static function exception(string $source, string $event, \Throwable $e, array $context = []): void
 	{
+		// 'private' => true: outside a call, but the message can still hold what a person sent.
+		if ((self::$inCall > 0 || !empty($context['private'])) && !self::keepsText()) {
+			$where = CallPrivacy::exception($e, defined('JPATH_ROOT') ? JPATH_ROOT : '');
+
+			if (empty($context['no_private_text'])) {
+				$context['details'] = [];
+				$context['subject'] = CallPrivacy::name((string) ($context['subject'] ?? ''));
+			}
+
+			$context['details'] = (is_array($context['details'] ?? null) ? $context['details'] : []) + ['exception' => $where];
+
+			self::write('error', $source, $event, $where['class'] . ': ' . $where['reason'], ['no_private_text' => true] + $context);
+
+			return;
+		}
+
 		$context['details'] = array_merge(
 			is_array($context['details'] ?? null) ? $context['details'] : [],
 			['exception' => self::describeThrowable($e)]
 		);
 
-		self::write('error', $source, $event, get_class($e) . ': ' . $e->getMessage(), $context);
+		self::write('error', $source, $event, get_class($e) . ': ' . CallPrivacy::maskSecrets($e->getMessage()), $context);
 	}
 
 	/**
@@ -155,6 +177,30 @@ final class ActivityLog
 	public static function setRequestContext(array $context): void
 	{
 		self::$requestContext = array_merge(self::$requestContext, $context);
+	}
+
+	/**
+	 * A tool or prompt runs until endCall(). Entries written in between that
+	 * don't say 'no_private_text' are stored without their text.
+	 */
+	public static function beginCall(): void
+	{
+		self::$inCall++;
+	}
+
+	public static function endCall(): void
+	{
+		self::$inCall = max(0, self::$inCall - 1);
+	}
+
+	/** Options → Logging → Tool call details: store text as well? Off by default. */
+	public static function keepsText(): bool
+	{
+		try {
+			return ComponentHelper::getParams('com_csmcpforj')->get('log_arguments', 'safe') === 'full';
+		} catch (\Throwable $e) {
+			return false;
+		}
 	}
 
 	/** 'all' (default), 'problems' (warnings and errors only) or 'off'. */
@@ -170,16 +216,14 @@ final class ActivityLog
 	}
 
 	/**
-	 * Copy of tool arguments that is safe to store: secret-looking keys are
-	 * masked, long strings shortened, deep or long structures cut off.
+	 * Copy of tool arguments with their text, for sites that chose to store it
+	 * (keepsText()): secret-looking keys are masked, long strings shortened,
+	 * deep or long structures cut off. The default is CallPrivacy::summarise().
 	 */
 	public static function redact(mixed $value, int $depth = 0): mixed
 	{
 		if (is_string($value)) {
-			// Token-shaped text under any key: MCP for J's own tokens and Joomla
-			// API tokens (base64 of "sha256:<id>:<hmac>").
-			$value = (string) preg_replace('/\b(mcpj_(?:at|rt|selftest)_)[A-Za-z0-9]+/', '$1[redacted]', $value);
-			$value = (string) preg_replace('~c2hhMjU2O[A-Za-z0-9+/]{20,}={0,2}~', '[redacted]', $value);
+			$value = CallPrivacy::maskSecrets($value);
 			$len   = mb_strlen($value);
 
 			return $len > 300 ? mb_substr($value, 0, 300) . '… (' . $len . ' chars)' : $value;
@@ -213,7 +257,8 @@ final class ActivityLog
 	/** A key whose value is a credential (password, token, licence key, OAuth code, …). */
 	public static function isSecretKey(string $key): bool
 	{
-		return preg_match('/pass(word|wd|phrase)?|pwd|secret|token|api[_-]?key|dlid|credential|private[_-]?key|download_url|download[_-]?key|extra[_-]?query|licen[cs]e|(^|[_-])auth([_-]|$)|auth_?code|authori[sz]ation|bearer|cookie|session|salt|^otp|_otp|otep|^code$/i', $key) === 1;
+		return preg_match('/pass(word|wd|phrase)?|pwd|secret|token|api[_-]?key|dlid|credential|private[_-]?key|download_url|download[_-]?key|extra[_-]?query|licen[cs]e|(^|[_-])auth([_-]|$)|auth_?code|authori[sz]ation|bearer|cookie|session|salt|^otp|_otp|otep|^code$/i', $key) === 1
+			|| preg_match(CallPrivacy::SECRET_KEYS, $key) === 1;
 	}
 
 	/**
@@ -238,14 +283,14 @@ final class ActivityLog
 
 		$out = [
 			'class'   => get_class($e),
-			'message' => $e->getMessage(),
+			'message' => CallPrivacy::maskSecrets($e->getMessage()),
 			'code'    => $e->getCode(),
 			'at'      => $rel($e->getFile()) . ':' . $e->getLine(),
 			'trace'   => mb_substr(str_replace($root, '', $e->getTraceAsString()), 0, 8000),
 		];
 
 		if ($e->getPrevious() !== null) {
-			$out['previous'] = get_class($e->getPrevious()) . ': ' . $e->getPrevious()->getMessage()
+			$out['previous'] = get_class($e->getPrevious()) . ': ' . CallPrivacy::maskSecrets($e->getPrevious()->getMessage())
 				. ' at ' . $rel($e->getPrevious()->getFile()) . ':' . $e->getPrevious()->getLine();
 		}
 
@@ -266,6 +311,14 @@ final class ActivityLog
 
 		$context = array_merge(self::$requestContext, $context);
 		$details = $context['details'] ?? null;
+
+		// MCP for J's own audit entries (who changed which protection) stay as they are.
+		if (self::$inCall > 0 && empty($context['no_private_text']) && $source !== 'auth'
+			&& !in_array($event, self::AUDIT_EVENTS, true) && !self::keepsText()) {
+			$summary            = 'Entry written by a tool: ' . CallPrivacy::reason($summary);
+			$details            = null;
+			$context['subject'] = CallPrivacy::name((string) ($context['subject'] ?? ''));
+		}
 
 		if ($source === 'oauth' || $source === 'auth') {
 			$ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
@@ -407,25 +460,27 @@ final class ActivityLog
 			return;
 		}
 
-		// Each use of a restricted tool leaves a line, and a tool can be used
-		// over and over: only the newest ones keep their place in a full log.
-		$uses     = $db->quoteName('event') . ' = ' . $db->quote('restricted');
-		$lastKept = (int) $db->setQuery(
-			$db->getQuery(true)
-				->select($db->quoteName('id'))
-				->from($db->quoteName(self::TABLE))
-				->where($uses)
-				->order($db->quoteName('id') . ' DESC')
-				->setLimit(1, self::MAX_RESTRICTED_USES)
-		)->loadResult();
-
-		if ($lastKept > 0) {
-			$db->setQuery(
+		// A restricted tool can be used, and a setting changed back and forth,
+		// over and over: only the newest entries keep their place in a full log.
+		foreach (self::NEWEST_KEPT as $event => $keep) {
+			$ofEvent  = $db->quoteName('event') . ' = ' . $db->quote($event);
+			$lastKept = (int) $db->setQuery(
 				$db->getQuery(true)
-					->delete($db->quoteName(self::TABLE))
-					->where($uses)
-					->where($db->quoteName('id') . ' <= ' . $lastKept)
-			)->execute();
+					->select($db->quoteName('id'))
+					->from($db->quoteName(self::TABLE))
+					->where($ofEvent)
+					->order($db->quoteName('id') . ' DESC')
+					->setLimit(1, $keep)
+			)->loadResult();
+
+			if ($lastKept > 0) {
+				$db->setQuery(
+					$db->getQuery(true)
+						->delete($db->quoteName(self::TABLE))
+						->where($ofEvent)
+						->where($db->quoteName('id') . ' <= ' . $lastKept)
+				)->execute();
+			}
 		}
 
 		foreach (self::EVICTION_ORDER as $kind) {

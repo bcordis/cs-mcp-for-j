@@ -64,6 +64,9 @@ final class CreateModuleTool extends AbstractTool
 
 	public function getRequiredPermission(): string { return 'write'; }
 
+	/** The log keeps the names of the settings, not their text. */
+	public function getSettingsArguments(): array { return ['params']; }
+
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		$data = [

@@ -402,6 +402,17 @@ namespace {
 	ActivityLog::purge($db);
 	$check(count($db->rows) === $max && min(array_keys($db->rows)) === 11, 'purge: with nothing else left, the oldest refused attempts go');
 
+	// Settings can be switched back and forth by an AI app: only the newest stay.
+	$db = new FakeDb();
+	$row($db, 50, 'auth.protection_changed');
+	$row($db, 21000, 'options.changed');
+	$row($db, 3000, 'global_config.changed');
+	$row($db, 1000, 'tools/call', 'success');
+	ActivityLog::purge($db);
+	$check($have($db, 'options.changed') === 2000 && $have($db, 'global_config.changed') === 2000 && $have($db, 'auth.protection_changed') === 50 && $have($db, 'tools/call') === 1000,
+		'purge: settings changed over and over keep the newest 2000 and push nothing out');
+	$check(min(array_keys(array_filter($db->rows, static fn ($r) => $r->event === 'options.changed'))) === 19051, 'purge: of the changed settings the newest stay');
+
 	// A change that did happen stays for the retention period, however full
 	// the table is, and so does one with no user on it (a switch that went off by itself).
 	$db = new FakeDb();

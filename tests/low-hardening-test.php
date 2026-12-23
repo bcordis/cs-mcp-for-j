@@ -264,6 +264,7 @@ foreach (["'t.revoked') . ' = 0'", "'c.revoked') . ' = 0'", "'t.expires') . ' > 
 
 // Activity log: wider redaction of tool arguments.
 require_once $root . '/' . $admin . 'Log/ActivityLog.php';
+require_once $root . '/' . $admin . 'Log/CallPrivacy.php';
 $log = \Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog::class;
 $r   = $log::redact([
 	'license' => 'ABC-123', 'licence_key' => 'x', 'code' => 'authcode', 'auth_code' => 'x', 'authorization' => 'Basic x',

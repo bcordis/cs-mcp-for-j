@@ -78,6 +78,9 @@ final class SetMcpForJOptionsTool extends AbstractTool
 
 	public function getRequiredPermission(): string { return 'write'; }
 
+	/** The log keeps the names of the settings asked for; what was saved is logged below. */
+	public function getSettingsArguments(): array { return ['options']; }
+
 	public function getMcpAnnotations(): array
 	{
 		return [
@@ -227,7 +230,9 @@ final class SetMcpForJOptionsTool extends AbstractTool
 		ActivityLog::warning('mcp', 'options.changed', 'MCP for J settings changed by ' . $actor->username
 			. ' through set_mcp_for_j_options: ' . implode('; ', $summary) . '.', [
 				'user_id' => (int) $actor->id,
-				'changes' => $changes,
+				'details' => ['changes' => $changes],
+				// MCP for J's own settings: which one, from what, to what.
+				'no_private_text' => true,
 			]);
 
 		$result = [
