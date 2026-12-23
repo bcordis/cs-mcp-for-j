@@ -561,7 +561,7 @@ final class Server
 			$text = (string) ($result['content'][0]['text'] ?? '');
 
 			ActivityLog::warning('mcp', 'tools/call', $this->describeCall($method, $params) . ' returned an error: '
-				. (ActivityLog::keepsText() ? CallPrivacy::maskSecrets(mb_substr($text, 0, 300)) : CallPrivacy::reason($text, $this->schemaOf($params))),
+				. (ActivityLog::keepsText() ? mb_substr(CallPrivacy::maskSecrets($text), 0, 300) : CallPrivacy::reason($text, $this->schemaOf($params))),
 				$this->logContext($method, $params, $started, $this->answerForLog($text) + ($this->madeAt === '' ? [] : ['made_at' => $this->madeAt])));
 
 			return;
@@ -684,7 +684,7 @@ final class Server
 	private function answerForLog(string $text): array
 	{
 		return ActivityLog::keepsText()
-			? ['result' => CallPrivacy::maskSecrets(mb_substr($text, 0, 4000))]
+			? ['result' => mb_substr(CallPrivacy::maskSecrets($text), 0, 4000)]
 			: ['result' => '[' . mb_strlen($text) . ' characters]'];
 	}
 

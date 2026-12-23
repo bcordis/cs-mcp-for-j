@@ -202,7 +202,7 @@ On Joomla 5.4.11 / 6.2.1 and later, Joomla itself also requires **Access Web Ser
 
 ### What the Logs keep of a call
 
-You don't have to do anything to keep private data out of MCP for J's Logs. By default a call is stored with its record ids, `true` / `false`, and values your schema lists in an `enum`. Any other text or number becomes `[text, 212 characters]` or `[number]`, and an answer only its length. Of an error the Logs keep which known kinds of problem its text names ("not found", "needs confirm", "status 409"), which of your arguments it mentions, and the file and line that called `ToolResult::error()`.
+You don't have to do anything to keep private data out of MCP for J's Logs. By default a call is stored with its record ids, `true` / `false`, and values your schema lists in an `enum`. A few technical arguments your schema lists (`language`, `element`, `sort`, `order_by`, `direction`, `format`, `target_version`) keep a value of one word, and `extension`, `component`, `context` and `option` one like `com_content`: use those names only for that. Any other text or number becomes `[text, 212 characters]` or `[number]`, and an answer only its length. Of an error the Logs keep which known kinds of problem its text names ("not found", "needs confirm", "status 409"), which of your arguments it mentions, and the file and line that called `ToolResult::error()`.
 
 - Put fixed choices in an `enum`, so they show up in the Logs, and use plain words in errors ("… was not found", "Pass confirm: true").
 - Your tool can say more about its arguments with these optional methods. Values under a name like password, token or key stay hidden whatever you list.

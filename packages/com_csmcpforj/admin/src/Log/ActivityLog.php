@@ -265,7 +265,7 @@ final class ActivityLog
 	 * A name/value pair whose name is secret-looking, such as
 	 * {"name": "password", "value": "…"} or {"key": "api_key", "value": "…"}.
 	 */
-	private static function namesSecret(array $pair): bool
+	public static function namesSecret(array $pair): bool
 	{
 		foreach (['name', 'key', 'field', 'param'] as $k) {
 			if (isset($pair[$k]) && is_string($pair[$k]) && self::isSecretKey($pair[$k])) {

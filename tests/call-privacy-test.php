@@ -263,6 +263,20 @@ namespace {
 		$check(!preg_match('/hunter2|48151623/', CallPrivacy::maskSecrets($text)), 'maskSecrets: → ' . CallPrivacy::maskSecrets($text));
 	}
 
+	// Lists, objects and name/value pairs under such a name, in JSON that is whole, cut off, or inside other text.
+	foreach (['{"api_keys":["sk_A","sk_B"],"n":1}', '{"secrets":{"stripe":{"live":"sk_A"},"b":"sk_B"},"n":1}', '[{"name":"api_key","value":"sk_A"}]',
+		'{"a":"{\\"tokens\\":[\\"sk_A\\",\\"sk_B\\"]}"}', '{"n":1,"api_keys":["sk_A","sk_', 'Failed with {"tokens":{"a":["sk_A"],"b":"sk_B"},"n":1} twice',
+		"{\n  \"encryption_key\": \"sk_A\"\n}", 'Sent {\\"api_keys\\":[\\"sk_A\\",\\"sk_B\\"]} there'] as $text) {
+		$check(!str_contains(CallPrivacy::maskSecrets($text), 'sk_'), 'maskSecrets, lists and objects: → ' . CallPrivacy::maskSecrets($text));
+	}
+
+	$check(CallPrivacy::maskSecrets('{"author":"Tim","n":1.0,"list":[1,2],"u":"a/b é"}') === '{"author":"Tim","n":1.0,"list":[1,2],"u":"a/b é"}', 'maskSecrets: JSON without secrets stays as it is');
+	$check(str_contains(CallPrivacy::maskSecrets('Failed with {"tokens":["sk_A"],"n":17} twice'), '"n":17} twice'), 'maskSecrets: what follows a list stays');
+
+	$named = ['properties' => ['context' => ['type' => 'string'], 'driver' => ['type' => 'string'], 'extension' => ['type' => 'string'], 'component' => ['type' => 'string']]];
+	$check(CallPrivacy::summarise(['context' => 'HIV', 'driver' => 'Smith', 'extension' => 'com_content', 'component' => 'root.1'], $named)
+		=== ['context' => '[text, 3 characters]', 'driver' => '[text, 5 characters]', 'extension' => 'com_content', 'component' => 'root.1'], 'summarise: a context or an extension only when it looks like one');
+
 	// ---- 3. ActivityLog ----
 
 	Factory::$db = new class implements \Joomla\Database\DatabaseInterface {
@@ -341,7 +355,7 @@ namespace {
 	$made = \Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult::error('x', $e);
 	$check($made->madeAt === basename($e->getFile()) . ':' . $e->getLine(), 'ToolResult: or where the exception came from');
 	$check(substr_count($server, '$e->getMessage(),') <= 1 && !str_contains($server, "' refused: ' . \$e->getMessage()"), 'Server: no exception text goes straight into an entry');
-	$check(preg_match_all('/mb_substr\(\$text, 0, \d+\)/', $server) === 2 && substr_count($server, 'ActivityLog::keepsText()') >= 4, 'Server: answers are stored only when text is kept');
+	$check(preg_match_all('/mb_substr\(CallPrivacy::maskSecrets\(\$text\), 0, \d+\)/', $server) === 2 && !str_contains($server, 'mb_substr($text') && substr_count($server, 'ActivityLog::keepsText()') >= 4, 'Server: answers are stored only when text is kept');
 
 	$endpoint = (string) file_get_contents($root . '/packages/com_csmcpforj/api/src/Controller/McpController.php');
 	$check(preg_match("/ActivityLog::keepsText\(\) \? \['body_start'/", $endpoint) === 1, 'endpoint: a request that isn\'t valid JSON is not stored');

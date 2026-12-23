@@ -190,7 +190,7 @@ final class SetGlobalConfigurationTool extends AbstractTool
 		$changed = [];
 
 		foreach ($report as $key => $values) {
-			$plain         = in_array($fields[$key]['type'], ['list', 'radio', 'number', 'integer', 'timezone', 'accesslevel', 'databaseconnection', 'sessionhandler', 'cachehandler', 'editors', 'captchaplugins'], true)
+			$plain         = in_array($fields[$key]['type'], ['list', 'radio', 'number', 'integer', 'timezone', 'accesslevel', 'databaseconnection', 'sessionhandler', 'cachehandler', 'editors', 'captchaplugins', 'plugins'], true)
 				&& preg_match(CallPrivacy::SECRET_KEYS, (string) $key) !== 1;
 			$changed[$key] = $plain ? ['before' => $values['before'], 'after' => $values['after']] : 'changed';
 		}

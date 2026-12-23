@@ -50,11 +50,15 @@ final class CallPrivacy
 	/** Arguments that hold a technical name, never text a person wrote. */
 	private const NAME_KEYS = [
 		'language', 'lang', 'extension', 'component', 'element', 'context', 'option',
-		'sort', 'order_by', 'direction', 'order_dir', 'format', 'driver', 'target_version',
+		'sort', 'order_by', 'direction', 'order_dir', 'format', 'target_version',
 	];
 
 	/** ... and even then only when the value looks like one. */
 	private const NAME_VALUE = '/\A[A-Za-z0-9_][A-Za-z0-9_.*\-]{0,63}\z/';
+
+	/** Of these the value has to look like an extension's: com_content, com_content.article. */
+	private const EXTENSION_KEYS  = ['extension', 'component', 'context', 'option'];
+	private const EXTENSION_VALUE = '/\A(?:(?:com|mod|plg|pkg|tpl|lib)_[A-Za-z0-9_.\-]{1,60}|root\.1)\z/';
 
 	/** Tool, prompt and argument names. */
 	private const IDENTIFIER = '/\A[a-z][A-Za-z0-9_]{0,63}\z/';
@@ -186,7 +190,8 @@ final class CallPrivacy
 		}
 
 		if ((preg_match('/\A-?\d{1,10}\z/', $value) === 1 && self::isId($key, (int) $value))
-			|| ($known && \in_array(strtolower($key), self::NAME_KEYS, true) && preg_match(self::NAME_VALUE, $value) === 1)) {
+			|| ($known && \in_array(strtolower($key), self::NAME_KEYS, true)
+				&& preg_match(\in_array(strtolower($key), self::EXTENSION_KEYS, true) ? self::EXTENSION_VALUE : self::NAME_VALUE, $value) === 1)) {
 			return $value;
 		}
 
@@ -328,14 +333,18 @@ final class CallPrivacy
 	 */
 	public static function maskSecrets(string $text): string
 	{
+		if (($json = self::maskJson($text)) !== null) {
+			return $json;
+		}
+
 		$key = '[^"\\\\]{0,40}(?:pass|pwd|secret|token|key|dlid|credential|auth)[^"\\\\]{0,40}';
 
 		foreach ([
 			// MCP for J's own tokens, and Joomla API tokens (base64 of "sha256:<id>:<hmac>").
 			'/\b(mcpj_(?:at|rt|selftest)_)[A-Za-z0-9]+/' => '$1[redacted]',
 			'~c2hhMjU2O[A-Za-z0-9+/]{20,}={0,2}~' => '[redacted]',
-			'/(\\\\"' . $key . '\\\\"\s*:\s*)(?:\\\\"[^"\\\\]*+(?:\\\\"|\z)|[^\s,}\]\\\\"]+)/i' => '$1[redacted]',
-			'/("' . $key . '"\s*:\s*)(?:"(?:[^"\\\\]|\\\\.)*+(?:"|\z)|[^\s,}\]"]+)/i'                => '$1"[redacted]"',
+			'/(\\\\"' . $key . '\\\\"\s*:\s*)(?:[\[{][^\]}]*+[\]}]*+|\\\\"[^"\\\\]*+(?:\\\\"|\z)|[^\s,}\]\\\\"]+)/i' => '$1[redacted]',
+			'/("' . $key . '"\s*:\s*)(?:(?<list>[\[{](?:[^\[\]{}"]++|"(?:[^"\\\\]|\\\\.)*+(?:"|\z)|(?&list))*+(?:[\]}]|\z))|"(?:[^"\\\\]|\\\\.)*+(?:"|\z)|[^\s,}\]"]+)/i'                => '$1"[redacted]"',
 			'/([?&][^=&\s"]{0,40}(?:pass|pwd|secret|token|key|dlid|sig|auth)[^=&\s"]{0,40}=)[^&\s"#]+/i' => '$1[redacted]',
 			'/\b(Bearer|Basic)\s+[A-Za-z0-9._\~+\/=\-]{8,}/i'                                         => '$1 [redacted]',
 			'~(://)[^/@\s"]{1,200}@~'                                                                => '$1',
@@ -344,5 +353,44 @@ final class CallPrivacy
 		}
 
 		return $text;
+	}
+
+	/** The same for text that is JSON as a whole, where every name and its value can be told apart. */
+	private static function maskJson(string $text): ?string
+	{
+		if (preg_match('/\A\s*[\[{]/', $text) !== 1) {
+			return null;
+		}
+
+		$data = json_decode($text, true, 100, JSON_BIGINT_AS_STRING);
+
+		if (!\is_array($data)) {
+			return null;
+		}
+
+		$json = json_encode(self::maskTree($data), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION
+			| (str_contains($text, "\n") ? JSON_PRETTY_PRINT : 0));
+
+		return $json === false ? null : $json;
+	}
+
+	private static function maskTree(array $values): array
+	{
+		$pair = ActivityLog::namesSecret($values);
+		$out  = [];
+
+		foreach ($values as $key => $value) {
+			$secret = \is_string($key) && (ActivityLog::isSecretKey($key)
+				|| preg_match('/pass|pwd|secret|token|key|dlid|credential|auth(?!ors?(?:_|\z))/i', $key) === 1);
+
+			$out[$key] = match (true) {
+				$secret || ($pair && $key === 'value') => '[redacted]',
+				\is_array($value)                      => self::maskTree($value),
+				\is_string($value)                     => self::maskSecrets($value),
+				default                                => $value,
+			};
+		}
+
+		return $out;
 	}
 }
