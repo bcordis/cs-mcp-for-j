@@ -337,13 +337,16 @@ final class CallPrivacy
 			return $json;
 		}
 
-		$key = '[^"\\\\]{0,40}(?:pass|pwd|secret|token|key|dlid|credential|auth)[^"\\\\]{0,40}';
+		$key = '(?:[^"\\\\]{0,40}(?:pass|pwd|secret|token|key(?!words?)|dlid|credential|auth|licen[cs]e)[^"\\\\]{0,40}|(?:[^"\\\\]{0,40}_)?pin)';
 
 		foreach ([
+			// {"name": "api_key", "value": "…"}, also with the quotes escaped.
+			'/("(?:name|key|field|param)"\s*:\s*"' . $key . '"\s*,\s*"value"\s*:\s*)(?:"(?:[^"\\\\]|\\\\.)*+(?:"|\z)|[^\s,}\]"]+)/i' => '$1"[redacted]"',
+			'/(\\\\"(?:name|key|field|param)\\\\"\s*:\s*\\\\"' . $key . '\\\\"\s*,\s*\\\\"value\\\\"\s*:\s*)(?:\\\\"[^"\\\\]*+(?:\\\\"|\z)|[^\s,}\]\\\\"]+)/i' => '$1[redacted]',
 			// MCP for J's own tokens, and Joomla API tokens (base64 of "sha256:<id>:<hmac>").
 			'/\b(mcpj_(?:at|rt|selftest)_)[A-Za-z0-9]+/' => '$1[redacted]',
 			'~c2hhMjU2O[A-Za-z0-9+/]{20,}={0,2}~' => '[redacted]',
-			'/(\\\\"' . $key . '\\\\"\s*:\s*)(?:[\[{][^\]}]*+[\]}]*+|\\\\"[^"\\\\]*+(?:\\\\"|\z)|[^\s,}\]\\\\"]+)/i' => '$1[redacted]',
+			'/(\\\\"' . $key . '\\\\"\s*:\s*)(?:(?<list>[\[{](?:[^\[\]{}"\\\\]++|\\\\"[^"\\\\]*+(?:\\\\"|\z)|\\\\[^"]|(?&list))*+(?:[\]}]|\z))|\\\\"[^"\\\\]*+(?:\\\\"|\z)|[^\s,}\]\\\\"]+)/i' => '$1[redacted]',
 			'/("' . $key . '"\s*:\s*)(?:(?<list>[\[{](?:[^\[\]{}"]++|"(?:[^"\\\\]|\\\\.)*+(?:"|\z)|(?&list))*+(?:[\]}]|\z))|"(?:[^"\\\\]|\\\\.)*+(?:"|\z)|[^\s,}\]"]+)/i'                => '$1"[redacted]"',
 			'/([?&][^=&\s"]{0,40}(?:pass|pwd|secret|token|key|dlid|sig|auth)[^=&\s"]{0,40}=)[^&\s"#]+/i' => '$1[redacted]',
 			'/\b(Bearer|Basic)\s+[A-Za-z0-9._\~+\/=\-]{8,}/i'                                         => '$1 [redacted]',
@@ -358,7 +361,8 @@ final class CallPrivacy
 	/** The same for text that is JSON as a whole, where every name and its value can be told apart. */
 	private static function maskJson(string $text): ?string
 	{
-		if (preg_match('/\A\s*[\[{]/', $text) !== 1) {
+		// Decoding takes many times the memory of the text; the patterns above do for a longer one.
+		if (\strlen($text) > 262144 || preg_match('/\A\s*[\[{]/', $text) !== 1) {
 			return null;
 		}
 
@@ -381,7 +385,7 @@ final class CallPrivacy
 
 		foreach ($values as $key => $value) {
 			$secret = \is_string($key) && (ActivityLog::isSecretKey($key)
-				|| preg_match('/pass|pwd|secret|token|key|dlid|credential|auth(?!ors?(?:_|\z))/i', $key) === 1);
+				|| preg_match('/pass|pwd|secret|token|key(?!words?)|dlid|credential|auth(?!ors?(?:_|\z))/i', $key) === 1);
 
 			$out[$key] = match (true) {
 				$secret || ($pair && $key === 'value') => '[redacted]',
