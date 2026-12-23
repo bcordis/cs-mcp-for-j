@@ -78,6 +78,9 @@ final class SetMcpForJOptionsTool extends AbstractTool
 
 	public function getRequiredPermission(): string { return 'write'; }
 
+	/** The log keeps the names of the settings asked for; what was saved is logged below. */
+	public function getSettingsArguments(): array { return ['options']; }
+
 	public function getMcpAnnotations(): array
 	{
 		return [

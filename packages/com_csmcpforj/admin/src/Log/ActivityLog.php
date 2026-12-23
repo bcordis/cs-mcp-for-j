@@ -85,7 +85,7 @@ final class ActivityLog
 	public const AUDIT_EVENTS = [
 		'auth.protection_changed', 'auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'protections.api_refused',
 		'restricted', 'restricted.api_kept', 'restricted.auto_off', 'restricted.clock_started', 'restricted.settings_changed', 'restricted.switched_on',
-		'log.cleared', 'log.deleted',
+		'log.cleared', 'log.deleted', 'options.changed', 'global_config.changed',
 	];
 
 	/** Over MAX_ROWS, rows go in this order, oldest first (see ofKind()). */

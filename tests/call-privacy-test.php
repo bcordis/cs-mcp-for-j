@@ -178,9 +178,13 @@ namespace {
 		'[name 5, 14 characters]' => '[text, 11 characters]', 'more' => ['[name 1, 5 characters]' => '[number]']], 'declared: of settings the names stay, not the text → ' . $plain($told['settings']));
 
 	foreach ([' https://me:pw@dl.example.test/a.zip?dlid=abc' => 'https://dl.example.test/a.zip?…', 'me:pw@dl.example.test/a.zip?dlid=abc' => 'dl.example.test/a.zip?…',
+		'https://me:pw@dl.example.test/My Package.zip?dlid=abc123' => 'https://dl.example.test/My Package.zip?…', "https://me:pw@h.test/a\nb?key=abc" => "https://h.test/a\nb?…",
 		'//u:p@h.test/x' => '//h.test/x', 'com_content/article/default.php' => 'com_content/article/default.php'] as $given => $kept) {
 		$check(CallPrivacy::summarise(['url' => $given], [], ['url'])['url'] === $kept, 'declared: ' . $kept);
 	}
+
+	$names = CallPrivacy::summarise(['params' => ['MetaAuthor' => true, 'menu-meta_description' => 'x y', 'Anna Smith' => 1]], [], [], [], ['params'])['params'];
+	$check(array_keys($names) === ['MetaAuthor', 'menu-meta_description', '[name 3, 10 characters]'], 'declared: setting names with capitals and hyphens stay');
 
 	// ---- 2. reason() and exception() ----
 
@@ -244,7 +248,9 @@ namespace {
 	}
 
 	$check(!str_contains(CallPrivacy::reason('Call (416) 555-0123 now'), 'status'), 'reason: a phone number is no status');
-	$check(CallPrivacy::name('list_articles') === 'list_articles' && CallPrivacy::method('server/discover') === 'server/discover', 'name: a tool or method name stays');
+	$check(CallPrivacy::name('list_articles') === 'list_articles' && CallPrivacy::method('server/discover') === 'server/discover'
+		&& CallPrivacy::method('logging/setLevel') === 'logging/setLevel', 'name: a tool or method name stays');
+	$check(str_starts_with(CallPrivacy::reason('x has no argument named y'), 'unknown argument ['), 'reason: an unknown argument is not "not found"');
 	$check(CallPrivacy::name('anna-smith-is-pregnant') === '[name, 22 characters]' && CallPrivacy::method('anna-smith') === '[name, 10 characters]', 'name: words with hyphens don\'t');
 	$check(CallPrivacy::name('Anna Smith is ill') === '[name, 17 characters]', 'name: anything else doesn\'t');
 	$check(CallPrivacy::file('images/Zelda-Privtest.sick/note.PDF') === '….pdf' && CallPrivacy::file('images/a.Anna Smith') === '….?', 'file: only the extension');

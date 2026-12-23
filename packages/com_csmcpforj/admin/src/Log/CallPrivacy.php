@@ -60,11 +60,15 @@ final class CallPrivacy
 	private const IDENTIFIER = '/\A[a-z][A-Za-z0-9_]{0,63}\z/';
 
 	/** MCP method names: ping, tools/list, server/discover. */
-	private const METHOD = '~\A[a-z]{2,24}(?:/[a-z_]{2,24}){0,3}\z~';
+	private const METHOD = '~\A[a-z]{2,24}(?:/[a-z][A-Za-z_]{1,23}){0,3}\z~';
+
+	/** Names of settings: show_title, MetaAuthor, menu-meta_description. */
+	private const SETTING = '/\A[A-Za-z][\w.\-]{0,63}\z/';
 
 	/** What an error can be about: words tools use, and what the log says for them. */
 	private const REASONS = [
-		'not found'               => '/not found|no such|(?:does not|doesn\'t|do not|don\'t) exist|there is no |none of (?:those|these|them)|unknown |no eligible|no \w+ (?:with|named|called)/i',
+		'session token sent along' => '/(?:session|bearer|api) token/i',
+		'not found'               => '/not found|no such|(?:does not|doesn\'t|do not|don\'t) exist|there is no (?!argument)|none of (?:those|these|them)|unknown |no eligible|no (?!argument\b)\w+ (?:with|named|called)/i',
 		'not allowed'             => '/permission|not allowed|not authori[sz]ed|access denied|super users?\b|forbidden/i',
 		'needs confirm'           => '/confirm:? ?=?>? ?true|pass confirm/i',
 		'unknown argument'        => '/no argument named|unknown argument|has no field/i',
@@ -119,7 +123,7 @@ final class CallPrivacy
 
 			// A key can be private too: {"Smith": 3}. Inside an object only names the schema lists are
 			// kept, or those of a settings object; at the top a misspelt argument name is worth seeing.
-			$name = $known || ($named !== null && preg_match(self::IDENTIFIER, $key) === 1)
+			$name = $known || ($named !== null && preg_match($depth === 0 ? self::IDENTIFIER : self::SETTING, $key) === 1)
 				? mb_substr($key, 0, 64)
 				: '[name ' . $i . ', ' . mb_strlen($key) . ' characters]';
 
@@ -199,7 +203,10 @@ final class CallPrivacy
 	{
 		$value = trim($value);
 
-		if (preg_match('~\A((?:[a-z][a-z0-9+.\-]{1,15}:)?//)?(?:[^/?#\s]*@)?([^?#\s]*)([?#].*)?\z~is', $value, $m) === 1) {
+		// With a scheme it is an address, spaces and line breaks in it or not.
+		if (preg_match('~\A((?:[a-z][a-z0-9+.\-]{1,15}:)?//)(?:[^/?#]*@)?([^?#]*)(.*)\z~is', $value, $m) === 1) {
+			$value = $m[1] . $m[2] . ($m[3] === '' ? '' : '?…');
+		} elseif (preg_match('~\A((?:[a-z][a-z0-9+.\-]{1,15}:)?//)?(?:[^/?#\s]*@)?([^?#\s]*)([?#].*)?\z~is', $value, $m) === 1) {
 			$value = $m[1] . $m[2] . (($m[3] ?? '') === '' ? '' : '?…');
 		}
 
