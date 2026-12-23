@@ -1,6 +1,6 @@
 # Changelog
 
-## 🔒 Unreleased
+## 🔒 Version 2.19.2 (December 22, 2026)
 
 **The Logs no longer keep the text an AI app sends to a tool.**
 
