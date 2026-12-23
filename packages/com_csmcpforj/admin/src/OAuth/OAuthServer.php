@@ -2571,9 +2571,37 @@ final class OAuthServer
 		header('Access-Control-Max-Age: 86400');
 	}
 
+	/**
+	 * The CGI "Status:" line to send so Apache keeps our status, or null.
+	 *
+	 * On hosts where Apache hands a request it refused (403 from a
+	 * .well-known/.htaccess, a [F] rewrite rule) to Joomla's index.php as the
+	 * error page, Joomla still answers our discovery documents, but PHP-FPM
+	 * sends no Status line for a 200, so Apache keeps its 403 and clients
+	 * discard the metadata (DreamHost). REDIRECT_STATUS holds Apache's code
+	 * when PHP runs as the error page; an explicit Status line wins over it.
+	 */
+	public static function errorDocumentStatusLine(int $status, array $server): ?string
+	{
+		$redirect = (string) ($server['REDIRECT_STATUS'] ?? '');
+
+		if ($redirect === '' || $redirect === '200' || $redirect === (string) $status) {
+			return null;
+		}
+
+		return 'Status: ' . $status . ($status === 200 ? ' OK' : '');
+	}
+
 	private static function sendJson(array $payload, int $status, bool $cors): void
 	{
 		http_response_code($status);
+
+		$statusLine = self::errorDocumentStatusLine($status, $_SERVER);
+
+		if ($statusLine !== null) {
+			header($statusLine, true, $status);
+		}
+
 		header('Content-Type: application/json; charset=utf-8');
 		header('Cache-Control: no-store');
 		header('Pragma: no-cache');

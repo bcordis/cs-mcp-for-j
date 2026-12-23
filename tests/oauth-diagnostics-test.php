@@ -372,6 +372,17 @@ $text = D::report($f, D::findings($f), static fn (string $key, array $args, ?int
 $check('report: "1 renewal came … Refresh tokens last 1 day", "3 times", "refresh token 1 day,"', str_contains($text, '1 renewal came after the refresh token had expired, so the app had to sign in again. Refresh tokens last 1 day (')
 	&& str_contains($text, '3 times, an app sent') && str_contains($text, 'refresh token 1 day, log level') && !str_contains($text, '(s)'), $text);
 
+// --- Discovery answered as Apache's error page (DreamHost) ---------------------
+// Apache refused the request (403) and ran index.php as the error page: a 200
+// needs an explicit Status line, or PHP-FPM sends none and the 403 stays.
+$sl = [\Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer::class, 'errorDocumentStatusLine'];
+$check('status line: 200 after an Apache 403 is sent explicitly', $sl(200, ['REDIRECT_STATUS' => '403']) === 'Status: 200 OK');
+$check('status line: 404 error page with our 400', $sl(400, ['REDIRECT_STATUS' => '404']) === 'Status: 400');
+$check('status line: an ordinary rewrite (REDIRECT_STATUS 200) sends none', $sl(200, ['REDIRECT_STATUS' => '200']) === null && $sl(404, ['REDIRECT_STATUS' => '200']) === null);
+$check('status line: no REDIRECT_STATUS (mod_php, nginx) sends none', $sl(200, []) === null);
+$check('status line: same code as Apache sends none', $sl(403, ['REDIRECT_STATUS' => '403']) === null);
+$check('sendJson uses the status line', str_contains(substr($src, (int) strpos($src, 'private static function sendJson'), 400), 'self::errorDocumentStatusLine($status, $_SERVER)'));
+
 echo "oauth-diagnostics: $pass passed, $fail failed\n";
 
 exit($fail === 0 ? 0 : 1);

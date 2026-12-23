@@ -1,5 +1,13 @@
 # Changelog
 
+## 🐛 Version 2.19.3 (December 23, 2026)
+
+**OAuth sign-in on hosts that refuse `/.well-known/` addresses, such as some DreamHost sites.**
+
+### 🐛 Fixed
+- **AI apps could not find this site's OAuth sign-in on some hosts.** Where the web server refuses an address under `/.well-known/` (DreamHost added a `.well-known/.htaccess` that does this to some sites when it set up free certificates) and runs Joomla as its error page, MCP for J still sent the sign-in details, but the server kept its own 403 Forbidden status, so apps such as claude.ai threw them away and said the server has no sign-in. On DreamHost every site also refused one of the addresses apps try (`/.well-known/oauth-protected-resource/api/index.php/v1/mcp`). These answers now go out as 200 OK.
+  - Hosts that reach the site through a firewall that drops the app's connections are a separate matter: nothing reaches Joomla then, and the host has to allow the app's addresses.
+
 ## 🔒 Version 2.19.2 (December 22, 2026)
 
 **The Logs no longer keep the text an AI app sends to a tool.**
