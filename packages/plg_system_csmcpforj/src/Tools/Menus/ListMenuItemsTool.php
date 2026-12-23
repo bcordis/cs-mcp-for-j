@@ -17,6 +17,8 @@ use Joomla\CMS\User\User;
 
 final class ListMenuItemsTool extends AbstractTool
 {
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
+
 	public function getName(): string { return 'list_menu_items'; }
 
 	public function getDescription(): string
@@ -48,7 +50,7 @@ final class ListMenuItemsTool extends AbstractTool
 	{
 		$query = $this->db->getQuery(true)
 			->select($this->db->quoteName(['id', 'menutype', 'title', 'alias', 'level', 'parent_id', 'link', 'type', 'published', 'language', 'access', 'home', 'client_id']))
-			->from($this->db->quoteName('#__menu'))
+			->from($this->db->quoteName('#__menu', 'a'))
 			->where($this->db->quoteName('id') . ' > 1') // skip ROOT
 			->order($this->db->quoteName('lft') . ' ASC');
 
@@ -66,6 +68,16 @@ final class ListMenuItemsTool extends AbstractTool
 		}
 		if (isset($arguments['client_id'])) {
 			$query->where($this->db->quoteName('client_id') . ' = ' . (int) $arguments['client_id']);
+		}
+
+		// Only what Joomla would show this account: the admin list's Access
+		// rule with the Menus screen, otherwise the site's published menus.
+		$scope = $this->readScope($actor, 'com_menus');
+		if ($scope === 'admin') {
+			$query->where($this->readAccessCondition($actor, 'a'));
+		} elseif ($scope === 'site') {
+			$query->where($this->db->quoteName('a.client_id') . ' = 0')
+				->where($this->readSiteCondition($actor, 'a', 'published', [1], true));
 		}
 
 		$limit = isset($arguments['limit']) ? max(1, min(1000, (int) $arguments['limit'])) : 200;

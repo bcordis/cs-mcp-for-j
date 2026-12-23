@@ -12,7 +12,10 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Users;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\PrivilegeGuard;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Joomla\CMS\Access\Access;
+use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\User\User;
 
 /**
@@ -97,6 +100,33 @@ final class UpdateUserGroupTool extends AbstractTool
 
 		if (array_key_exists('parent_id', $data) && $data['parent_id'] !== (int) $existing['parent_id']) {
 			$refusal = $this->parentRefusal($existing, $data['parent_id']);
+			if ($refusal !== null) {
+				return ToolResult::error($refusal);
+			}
+
+			// Public, Guest, Registered and the groups new users and guests
+			// join never move under a group with admin rights (Security\PrivilegeGuard).
+			$subtree = array_map('intval', $this->db->setQuery(
+				$this->db->getQuery(true)
+					->select($this->db->quoteName('id'))
+					->from($this->db->quoteName('#__usergroups'))
+					->where($this->db->quoteName('lft') . ' >= ' . (int) $existing['lft'])
+					->where($this->db->quoteName('rgt') . ' <= ' . (int) $existing['rgt'])
+			)->loadColumn());
+			$refusal = PrivilegeGuard::groupMoveRefusal(
+				$subtree === [] ? [$id] : $subtree,
+				$data['parent_id'],
+				PrivilegeGuard::joinGroups(ComponentHelper::getParams('com_users')->toArray()),
+				static function (int $groupId): bool {
+					foreach (PrivilegeGuard::ADMIN_GROUP_ACTIONS as $action) {
+						if (Access::checkGroup($groupId, $action)) {
+							return true;
+						}
+					}
+
+					return false;
+				}
+			);
 			if ($refusal !== null) {
 				return ToolResult::error($refusal);
 			}

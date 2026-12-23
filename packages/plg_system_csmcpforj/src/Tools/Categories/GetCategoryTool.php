@@ -20,6 +20,7 @@ final class GetCategoryTool extends AbstractTool
 	use CategoryTagFieldsTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Articles\ItemAssociationsTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Fields\FieldValuesTrait;
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 
 	public function getName(): string { return 'get_category'; }
 
@@ -56,8 +57,9 @@ final class GetCategoryTool extends AbstractTool
 			->where($this->db->quoteName('id') . ' = ' . $id);
 
 		$row = $this->db->setQuery($query)->loadAssoc();
-		if (!$row) {
-			return ToolResult::error('Category ' . $id . ' not found.');
+		$ext = $row ? (string) $row['extension'] : '';
+		if (!$row || !$this->readCategoryRow($actor, $row, $ext, $this->readScope($actor, $ext))) {
+			return ToolResult::error('Category ' . $id . ' not found, or your account may not see it.');
 		}
 
 		// Tags live in #__contentitem_tag_map under '<extension>.category'

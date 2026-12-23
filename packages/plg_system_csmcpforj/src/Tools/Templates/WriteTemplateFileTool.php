@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Templates;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 /**
@@ -31,6 +32,7 @@ use Joomla\CMS\User\User;
  */
 final class WriteTemplateFileTool extends AbstractTool
 {
+	use CoreAclTrait;
 	use TemplateFilePathTrait;
 
 	public function getName(): string { return 'write_template_file'; }
@@ -73,6 +75,11 @@ final class WriteTemplateFileTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		// The Templates screen's own gate (Access Administration Interface) + Edit
+		// on com_templates. Joomla's file editor itself is for Super Users; the
+		// stricter Super User rules below still apply to script and admin files.
+		$this->requireCoreAction($actor, 'core.edit', 'com_templates', 'edit template files');
+
 		$clientId = $this->parseClientId($arguments);
 		$template = $this->requireString($arguments, 'template');
 		$path     = $this->requireString($arguments, 'path');

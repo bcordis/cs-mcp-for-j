@@ -11,6 +11,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\Controller;
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\CatalogHtml;
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\ProActivationHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -64,7 +65,7 @@ final class DashboardController extends BaseController
 		$registerResult = ProActivationHelper::registerInstallation(ProActivationHelper::getActivationAnchorElement());
 		if (!$registerResult['ok']) {
 			$this->setMessage(
-				Text::sprintf('COM_CSMCPFORJ_PRO_ACTIVATE_REGISTER_FAILED', $registerResult['error'] ?? ''),
+				Text::sprintf('COM_CSMCPFORJ_PRO_ACTIVATE_REGISTER_FAILED', htmlspecialchars((string) ($registerResult['error'] ?? ''), ENT_QUOTES, 'UTF-8')),
 				'warning'
 			);
 			$this->setRedirect($redirectUrl);
@@ -81,11 +82,13 @@ final class DashboardController extends BaseController
 
 		// The email is stored whatever the answer; so is who linked it (#62).
 		ProActivationHelper::recordLinker((int) $app->getIdentity()->id);
-		$srvMessage = (string) ($linkResult['message'] ?? '');
+		// The server's text is shown as HTML in the message queue: keep only
+		// simple formatting and https links, as for catalog advisories.
+		$srvMessage = CatalogHtml::advisory((string) ($linkResult['message'] ?? ''));
 
 		switch ($state) {
 			case 'active':
-				$this->setMessage(Text::sprintf('COM_CSMCPFORJ_PRO_ACTIVATE_SUCCESS', $email), 'message');
+				$this->setMessage(Text::sprintf('COM_CSMCPFORJ_PRO_ACTIVATE_SUCCESS', htmlspecialchars((string) $email, ENT_QUOTES, 'UTF-8')), 'message');
 				break;
 			case 'lapsed':
 			case 'not_a_member':
@@ -282,7 +285,7 @@ final class DashboardController extends BaseController
 			$updater = \Joomla\CMS\Updater\Updater::getInstance();
 			$updater->findUpdates($extensionIds, 0, \Joomla\CMS\Updater\Updater::STABILITY_STABLE);
 		} catch (\Throwable $e) {
-			$this->setMessage(Text::sprintf('COM_CSMCPFORJ_DASHBOARD_UPDATE_CHECK_ERROR', $e->getMessage()), 'error');
+			$this->setMessage(Text::sprintf('COM_CSMCPFORJ_DASHBOARD_UPDATE_CHECK_ERROR', htmlspecialchars((string) $e->getMessage(), ENT_QUOTES, 'UTF-8')), 'error');
 			$this->setRedirect($redirect);
 			return;
 		}

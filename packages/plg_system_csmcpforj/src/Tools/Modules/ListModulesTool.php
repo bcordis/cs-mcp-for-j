@@ -17,6 +17,8 @@ use Joomla\CMS\User\User;
 
 final class ListModulesTool extends AbstractTool
 {
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
+
 	public function getName(): string { return 'list_modules'; }
 
 	public function getDescription(): string
@@ -47,7 +49,7 @@ final class ListModulesTool extends AbstractTool
 	{
 		$query = $this->db->getQuery(true)
 			->select($this->db->quoteName(['id', 'title', 'note', 'position', 'module', 'access', 'showtitle', 'published', 'language', 'client_id', 'ordering']))
-			->from($this->db->quoteName('#__modules'))
+			->from($this->db->quoteName('#__modules', 'a'))
 			->order($this->db->quoteName('client_id') . ' ASC, ' . $this->db->quoteName('position') . ' ASC, ' . $this->db->quoteName('ordering') . ' ASC');
 
 		if (isset($arguments['client_id'])) {
@@ -64,6 +66,16 @@ final class ListModulesTool extends AbstractTool
 		}
 		if (isset($arguments['published'])) {
 			$query->where($this->db->quoteName('published') . ' = ' . (int) $arguments['published']);
+		}
+
+		// Only what Joomla would show this account: the admin list's Access
+		// rule with the Modules screen, otherwise the site's published modules.
+		$scope = $this->readScope($actor, 'com_modules');
+		if ($scope === 'admin') {
+			$query->where($this->readAccessCondition($actor, 'a'));
+		} elseif ($scope === 'site') {
+			$query->where($this->db->quoteName('a.client_id') . ' = 0')
+				->where($this->readSiteCondition($actor, 'a', 'published', [1], true));
 		}
 
 		$limit = isset($arguments['limit']) ? max(1, min(500, (int) $arguments['limit'])) : 100;

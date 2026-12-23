@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Extensions;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\PrivilegeGuard;
 use Joomla\CMS\Extension\ExtensionHelper;
 use Joomla\Database\ParameterType;
 
@@ -86,6 +87,42 @@ trait UninstallTrait
 
 		if (ExtensionHelper::checkIfCoreExtension((string) $row['type'], (string) $row['element'], (int) $row['client_id'], (string) $row['folder'])) {
 			return 'it is part of Joomla itself';
+		}
+
+		// Sign-in, two-factor and action log plugins are not switched off
+		// through MCP (PrivilegeGuard), so they are not removed either; nor is
+		// a package that carries one.
+		$keep = PrivilegeGuard::uninstallRefusal((string) $row['type'], (string) $row['folder'], (string) $row['element']);
+
+		if ($keep !== null) {
+			return $keep;
+		}
+
+		if ($row['type'] === 'package') {
+			$db       = $this->db;
+			$children = $db->setQuery($db->getQuery(true)->select($db->quoteName(['folder', 'element']))->from($db->quoteName('#__extensions'))
+				->where($db->quoteName('type') . ' = ' . $db->quote('plugin'))
+				->where($db->quoteName('package_id') . ' = ' . (int) $row['extension_id']))->loadAssocList() ?: [];
+
+			// Joomla removes a package's children by its manifest's file list, so a
+			// plugin row whose package_id was never set counts too.
+			$manifest = (defined('JPATH_MANIFESTS') ? JPATH_MANIFESTS : JPATH_ADMINISTRATOR . '/manifests') . '/packages/' . basename((string) $row['element']) . '.xml';
+			$xml      = is_file($manifest) ? @simplexml_load_file($manifest, 'SimpleXMLElement', LIBXML_NONET) : false;
+
+			foreach ($xml instanceof \SimpleXMLElement ? ($xml->xpath('//files/file[@type="plugin"]') ?: []) : [] as $file) {
+				$group = (string) $file['group'];
+				$id    = (string) $file['id'];
+				$id    = preg_replace('/^plg_' . preg_quote($group, '/') . '_/i', '', $id) ?? $id;
+				$children[] = ['folder' => $group, 'element' => $id];
+			}
+
+			foreach ($children as $child) {
+				$keep = PrivilegeGuard::uninstallRefusal('plugin', (string) $child['folder'], (string) $child['element']);
+
+				if ($keep !== null) {
+					return 'the package includes plugin ' . $child['folder'] . '/' . $child['element'] . ', and ' . $keep;
+				}
+			}
 		}
 
 		if ($row['type'] === 'template') {

@@ -50,6 +50,9 @@ use Throwable;
  */
 final class Server
 {
+	/** Most messages one JSON-RPC batch may hold. */
+	private const MAX_BATCH = 10;
+
 	public const PROTOCOL_VERSION_DEFAULT = '2025-06-18';
 	public const SERVER_NAME              = 'cs-mcp-for-j';
 
@@ -97,6 +100,15 @@ final class Server
 	public function handle(mixed $message): array|null
 	{
 		if (is_array($message) && array_is_list($message)) {
+			// MCP 2025-06-18 dropped JSON-RPC batches; older clients send a few
+			// messages at most. A long batch would run that many tool calls in
+			// one request, so it is refused whole, as an empty one is.
+			if ($message === [] || count($message) > self::MAX_BATCH) {
+				return $this->errorResponse(null, -32600, $message === []
+					? 'Invalid Request: empty batch'
+					: 'Invalid Request: a batch may hold at most ' . self::MAX_BATCH . ' messages; send them one by one');
+			}
+
 			$responses = [];
 			foreach ($message as $sub) {
 				$resp = $this->handleSingle($sub);

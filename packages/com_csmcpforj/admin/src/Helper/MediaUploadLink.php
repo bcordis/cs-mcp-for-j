@@ -13,11 +13,13 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\Helper;
 
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
+use Cybersalt\Component\Csmcpforj\Administrator\OAuth\OAuthServer;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\User\User;
 use Joomla\CMS\User\UserFactoryInterface;
+use Joomla\Database\DatabaseInterface;
 
 /**
  * The upload link page (2.14.0): how a file attached in claude.ai, Claude
@@ -33,8 +35,11 @@ use Joomla\CMS\User\UserFactoryInterface;
  *   - it is signed (HMAC-SHA256 with a key derived from the site secret) and
  *     carries the user, the folder and an expiry (Options → Media uploads,
  *     default 30 minutes); nothing is stored, nothing to clean up;
- *   - the key also covers the user's password hash, so changing the password
- *     kills every link that user made;
+ *   - the key also covers the user's password hash and their Joomla API
+ *     token seed, so changing the password or resetting the token kills
+ *     every link that user made;
+ *   - a link made over an OAuth connection names that app, and stops working
+ *     once the app is disconnected or signed out (OAuthServer::hasLiveGrant());
  *   - on every use the user must still exist, not be blocked or due a password
  *     reset, and still hold MCP for J's Write and Media's Create permissions;
  *   - uploads land only in the folder the link names (subfolders the person
@@ -60,6 +65,7 @@ final class MediaUploadLink
 			'f' => $folderDisplay,
 			'e' => $expires,
 			'n' => bin2hex(random_bytes(6)),
+			'c' => self::requestOAuthClient((int) $user->id),
 		], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 
 		$token = $payload . '.' . self::b64(hash_hmac('sha256', $payload, self::key($user), true));
@@ -132,6 +138,13 @@ final class MediaUploadLink
 		}
 
 		if ((int) $data['e'] < time()) {
+			throw new \RuntimeException(self::t('COM_CSMCPFORJ_UPLOAD_LINK_EXPIRED'));
+		}
+
+		// Made over OAuth: the app must still be connected for this user.
+		$client = (string) ($data['c'] ?? '');
+
+		if ($client !== '' && !OAuthServer::hasLiveGrant($client, (int) $user->id)) {
 			throw new \RuntimeException(self::t('COM_CSMCPFORJ_UPLOAD_LINK_EXPIRED'));
 		}
 
@@ -262,7 +275,57 @@ final class MediaUploadLink
 	{
 		$secret = (string) Factory::getApplication()->get('secret', '');
 
-		return hash('sha256', 'csmcpforj-upload-link|' . $secret . '|' . (int) $user->id . '|' . (string) $user->password, true);
+		return hash('sha256', 'csmcpforj-upload-link|' . $secret . '|' . (int) $user->id . '|' . (string) $user->password
+			. '|' . self::apiTokenSeed((int) $user->id), true);
+	}
+
+	/** The user's Joomla API token seed (empty when they have none), so a token reset kills their links. */
+	private static function apiTokenSeed(int $userId): string
+	{
+		$db = Factory::getContainer()->get(DatabaseInterface::class);
+
+		return (string) $db->setQuery(
+			$db->getQuery(true)
+				->select($db->quoteName('profile_value'))
+				->from($db->quoteName('#__user_profiles'))
+				->where($db->quoteName('user_id') . ' = ' . $userId)
+				->where($db->quoteName('profile_key') . ' = ' . $db->quote('joomlatoken.token'))
+		)->loadResult();
+	}
+
+	/**
+	 * The OAuth app behind this request ('' for a Joomla API token). The token
+	 * was checked by the system plugin already; the answer is cached.
+	 */
+	private static function requestOAuthClient(int $userId): string
+	{
+		// Same order as the sign-in plugin: an empty HTTP_AUTHORIZATION falls
+		// back to REDIRECT_HTTP_AUTHORIZATION (CGI hosts with a rewrite rule).
+		$auth = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? '');
+
+		if ($auth === '') {
+			$auth = (string) ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
+		}
+
+		if (stripos($auth, 'Bearer ') !== 0) {
+			return '';
+		}
+
+		$bearer = trim(substr($auth, 7));
+
+		if (!str_starts_with($bearer, OAuthServer::ACCESS_PREFIX)) {
+			return '';
+		}
+
+		$grant = OAuthServer::validateAccessToken($bearer);
+
+		// An OAuth request whose app can't be named gets no link, rather than a
+		// link that would outlive the connection.
+		if ($grant === null || (int) $grant['user_id'] !== $userId || (string) $grant['client_id'] === '') {
+			throw new \RuntimeException('Could not tie the upload link to this app\'s connection; sign the app in again and retry.');
+		}
+
+		return (string) $grant['client_id'];
 	}
 
 	private static function b64(string $raw): string

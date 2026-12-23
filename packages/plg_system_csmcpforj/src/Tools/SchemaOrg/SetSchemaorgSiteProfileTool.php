@@ -33,6 +33,8 @@ use Joomla\CMS\User\User;
  */
 final class SetSchemaorgSiteProfileTool extends AbstractTool
 {
+	use SchemaAclTrait;
+
 	private const VALID_BASE_TYPES = ['organization', 'person'];
 
 	public function getName(): string { return 'set_schemaorg_site_profile'; }
@@ -76,6 +78,9 @@ final class SetSchemaorgSiteProfileTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		// The profile is the plugin's options: the plugin edit screen's permission.
+		$this->requireCanEditSchemaSiteProfile($actor);
+
 		$mode = (string) ($arguments['mode'] ?? 'merge');
 		if (!in_array($mode, ['merge', 'replace'], true)) {
 			return ToolResult::error('mode must be merge or replace.');

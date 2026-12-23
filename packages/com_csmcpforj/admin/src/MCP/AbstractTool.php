@@ -687,30 +687,56 @@ abstract class AbstractTool implements ToolInterface
 	 * groups sent as JSON text are decoded for the walk and put back as JSON.
 	 * $formContext adds stored values the model needs to pick the right form
 	 * (a module's module and client_id, a menu item's type and link); they
-	 * are not filtered or returned. A model without a form keeps the data.
+	 * are not filtered or returned. When the form can't be loaded (no getForm(),
+	 * an error, or no XML), every string goes through the user's Text Filters
+	 * instead (ComponentHelper::filterText), so the save is never unfiltered;
+	 * a Super User's default Text Filter is "No filtering", so theirs is kept.
 	 *
 	 * @throws McpException when a url field holds a link that runs script
 	 */
 	protected function csmcpApplyFormTextFilters(object $model, array $data, array $formContext = []): array
 	{
+		// Passwords and other secret-named values, at any depth, are never
+		// text-filtered (password fields use filter="raw"; keys and tokens are
+		// not HTML).
+		$noForm = static function (array $data): array {
+			$walk = static function (array $data) use (&$walk): array {
+				foreach ($data as $key => $value) {
+					if (is_string($key) && (in_array($key, ['password', 'password1', 'password2'], true) || preg_match('/(^|[._-])(password[12]?|passwd|pwd|secret|client_secret|api_?key|private_?key|token|access_?token|refresh_?token|dlid|download_?key)$/i', $key) === 1)) {
+						continue;
+					}
+
+					if (is_array($value)) {
+						$data[$key] = $walk($value);
+					} elseif (is_string($value)) {
+						$data[$key] = (string) \Joomla\CMS\Component\ComponentHelper::filterText($value);
+					}
+				}
+
+				return $data;
+			};
+
+			return $walk($data);
+		};
+
 		if (!method_exists($model, 'getForm')) {
-			return $data;
+			return $noForm($data);
 		}
 
 		try {
 			$form = $model->getForm(array_merge($data, $formContext), false);
 		} catch (Throwable) {
-			return $data;
+			return $noForm($data);
 		}
 
 		if (!$form instanceof \Joomla\CMS\Form\Form) {
-			return $data;
+			return $noForm($data);
 		}
 
 		$xml = $form->getXml();
 
 		if (!$xml instanceof \SimpleXMLElement) {
-			return $data;
+			return $noForm($data);
 		}
 
 		[$work, $originals] = FormDataFilter::decodeJsonGroups($xml, $data);

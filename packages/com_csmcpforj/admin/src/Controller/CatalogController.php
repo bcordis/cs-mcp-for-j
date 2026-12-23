@@ -139,7 +139,7 @@ final class CatalogController extends BaseController
 
 		$this->setMessage(Text::sprintf(
 			$desired === 1 ? 'COM_CSMCPFORJ_CATALOG_TOGGLE_ENABLED_OK' : 'COM_CSMCPFORJ_CATALOG_TOGGLE_DISABLED_OK',
-			$row['element']
+			htmlspecialchars((string) $row['element'], ENT_QUOTES, 'UTF-8')
 		));
 		$this->setRedirect($redirectUrl);
 	}
@@ -358,9 +358,9 @@ final class CatalogController extends BaseController
 		$ok        = $installer->uninstall((string) $row['type'], $extensionId);
 
 		if ($ok) {
-			$this->setMessage(Text::sprintf('COM_CSMCPFORJ_CATALOG_UNINSTALL_SUCCESS', $row['element']));
+			$this->setMessage(Text::sprintf('COM_CSMCPFORJ_CATALOG_UNINSTALL_SUCCESS', htmlspecialchars((string) $row['element'], ENT_QUOTES, 'UTF-8')));
 		} else {
-			$this->setMessage(Text::sprintf('COM_CSMCPFORJ_CATALOG_UNINSTALL_FAILED', $row['element']), 'warning');
+			$this->setMessage(Text::sprintf('COM_CSMCPFORJ_CATALOG_UNINSTALL_FAILED', htmlspecialchars((string) $row['element'], ENT_QUOTES, 'UTF-8')), 'warning');
 		}
 		$this->setRedirect($redirectUrl);
 	}

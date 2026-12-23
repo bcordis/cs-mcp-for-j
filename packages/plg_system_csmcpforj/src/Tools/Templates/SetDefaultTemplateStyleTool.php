@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Templates;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 /**
@@ -32,6 +33,8 @@ use Joomla\CMS\User\User;
  */
 final class SetDefaultTemplateStyleTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'set_default_template_style'; }
 
 	public function getDescription(): string
@@ -56,6 +59,9 @@ final class SetDefaultTemplateStyleTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		// Joomla's Styles screen: Access Administration Interface + Edit State on com_templates.
+		$this->requireCoreAction($actor, 'core.edit.state', 'com_templates', 'change the default template style');
+
 		$id = $this->requirePositiveInt($arguments, 'id');
 
 		$query = $this->db->getQuery(true)

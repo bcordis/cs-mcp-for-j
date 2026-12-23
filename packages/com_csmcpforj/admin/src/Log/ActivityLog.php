@@ -51,9 +51,11 @@ use Joomla\Utilities\IpHelper;
  * A refused token is logged under the user it once belonged to, but whoever
  * holds it isn't signed in. Those entries have the same hourly limit (per
  * user too) and go right after the anonymous ones. The record of what was
- * done to the protections (AUDIT_EVENTS) goes last of all, so no amount of
- * ordinary calls pushes it out. Attempts that changed nothing (KEPT_EVENTS)
- * have the hourly limit as well, or repeating one would push out the rest.
+ * done to the protections (AUDIT_EVENTS) is not pushed out by any number of
+ * other entries: refused attempts go last of all, and changes that did happen
+ * stay for the whole retention period. Attempts that changed nothing
+ * (KEPT_EVENTS) have the hourly limit as well, or repeating one would push
+ * out the rest.
  */
 final class ActivityLog
 {
@@ -77,15 +79,28 @@ final class ActivityLog
 	/** Attempts to change a protection that were refused: nothing changed, and anyone in the administrator can repeat them. */
 	private const KEPT_EVENTS = ['auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'restricted.api_kept'];
 
-	/** What was done to MCP for J's protections, and with restricted tools. */
+	/**
+	 * What was done to MCP for J's protections, and with restricted tools: the
+	 * audit trail. Only a Super User deletes these rows (LogsController), and
+	 * the row cap takes only the refused attempts among them, last of all.
+	 */
 	public const AUDIT_EVENTS = [
 		'auth.protection_changed', 'auth.protection_kept', 'auth.pro_values_kept', 'protections.api_kept', 'protections.api_refused',
 		'restricted', 'restricted.api_kept', 'restricted.auto_off', 'restricted.clock_started', 'restricted.settings_changed', 'restricted.switched_on',
 		'log.cleared', 'log.deleted',
 	];
 
-	/** Over MAX_ROWS, rows go in this order, oldest first (see ofKind()). */
-	private const EVICTION_ORDER = ['anonymous_info', 'anonymous_problem', 'refused_credential', 'ordinary', 'any'];
+	/** The part of AUDIT_EVENTS where nothing changed: refused, or put back as it was. */
+	private const ATTEMPT_EVENTS = [...self::KEPT_EVENTS, 'protections.api_refused'];
+
+	/**
+	 * Over MAX_ROWS, rows go in this order, oldest first (see ofKind()). The
+	 * record of a change that did happen is in none of these: it stays until
+	 * the retention period is over. Only Super Users, and people they gave the
+	 * restricted tools, can cause those rows, so nobody else can fill the
+	 * table with them.
+	 */
+	private const EVICTION_ORDER = ['anonymous_info', 'anonymous_problem', 'refused_credential', 'ordinary', 'attempt'];
 
 	public const THROTTLE_NOTE = ' (Limit reached: more entries like this from this address are not logged for the next hour.)';
 
@@ -157,7 +172,11 @@ final class ActivityLog
 	public static function redact(mixed $value, int $depth = 0): mixed
 	{
 		if (is_string($value)) {
-			$len = mb_strlen($value);
+			// Token-shaped text under any key: MCP for J's own tokens and Joomla
+			// API tokens (base64 of "sha256:<id>:<hmac>").
+			$value = (string) preg_replace('/\b(mcpj_(?:at|rt|selftest)_)[A-Za-z0-9]+/', '$1[redacted]', $value);
+			$value = (string) preg_replace('~c2hhMjU2O[A-Za-z0-9+/]{20,}={0,2}~', '[redacted]', $value);
+			$len   = mb_strlen($value);
 
 			return $len > 300 ? mb_substr($value, 0, 300) . '… (' . $len . ' chars)' : $value;
 		}
@@ -179,12 +198,33 @@ final class ActivityLog
 				break;
 			}
 
-			$out[$key] = is_string($key) && preg_match('/pass(word)?|secret|token|api[_-]?key|dlid|credential|private[_-]?key|download_url|download[_-]?key|extra[_-]?query/i', $key)
+			$out[$key] = (is_string($key) && self::isSecretKey($key)) || ($key === 'value' && self::namesSecret($value))
 				? '[redacted]'
 				: self::redact($item, $depth + 1);
 		}
 
 		return $out;
+	}
+
+	/** A key whose value is a credential (password, token, licence key, OAuth code, …). */
+	public static function isSecretKey(string $key): bool
+	{
+		return preg_match('/pass(word|wd|phrase)?|pwd|secret|token|api[_-]?key|dlid|credential|private[_-]?key|download_url|download[_-]?key|extra[_-]?query|licen[cs]e|(^|[_-])auth([_-]|$)|auth_?code|authori[sz]ation|bearer|cookie|session|salt|^otp|_otp|otep|^code$/i', $key) === 1;
+	}
+
+	/**
+	 * A name/value pair whose name is secret-looking, such as
+	 * {"name": "password", "value": "…"} or {"key": "api_key", "value": "…"}.
+	 */
+	private static function namesSecret(array $pair): bool
+	{
+		foreach (['name', 'key', 'field', 'param'] as $k) {
+			if (isset($pair[$k]) && is_string($pair[$k]) && self::isSecretKey($pair[$k])) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	public static function describeThrowable(\Throwable $e): array
@@ -367,6 +407,12 @@ final class ActivityLog
 			// Only rows of this kind.
 			$list   = static fn (array $values): string => '(' . implode(',', array_map([$db, 'quote'], $values)) . ')';
 			$ofKind = static function ($query) use ($db, $kind, $list) {
+				// The audit trail is left out of every kind but its own: an entry
+				// written with no user on it (a switch that went off by itself) too.
+				if ($kind !== 'attempt') {
+					$query->where($db->quoteName('event') . ' NOT IN ' . $list(self::AUDIT_EVENTS));
+				}
+
 				return match ($kind) {
 					'anonymous_info' => $query->where($db->quoteName('user_id') . ' = 0')
 						->where($db->quoteName('status') . ' IN ' . $list(['info', 'success'])),
@@ -374,8 +420,8 @@ final class ActivityLog
 						->where($db->quoteName('status') . ' IN ' . $list(['warning', 'error'])),
 					'refused_credential' => $query->where($db->quoteName('status') . ' = ' . $db->quote('warning'))
 						->where($db->quoteName('event') . ' IN ' . $list(self::CREDENTIAL_EVENTS)),
-					'ordinary' => $query->where($db->quoteName('event') . ' NOT IN ' . $list(self::AUDIT_EVENTS)),
-					'any' => $query,
+					'ordinary' => $query,
+					'attempt' => $query->where($db->quoteName('event') . ' IN ' . $list(self::ATTEMPT_EVENTS)),
 				};
 			};
 

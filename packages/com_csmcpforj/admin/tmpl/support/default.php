@@ -154,7 +154,7 @@ $showBanner   = SupportDetails::isCybersalt();
 						</div>
 
 						<div class="form-check mb-3">
-							<input class="form-check-input" type="checkbox" id="support_attach_log" name="support_attach_log" value="1" checked>
+							<input class="form-check-input" type="checkbox" id="support_attach_log" name="support_attach_log" value="1">
 							<label class="form-check-label" for="support_attach_log">
 								<?php echo Text::_('COM_CSMCPFORJ_SUPPORT_ATTACH_LOG_LABEL'); ?>
 							</label>

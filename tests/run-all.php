@@ -36,6 +36,11 @@ $tests = [
 	'fetch-proof-test.php',
 	'api-auth-route-test.php',
 	'fetch-live-test.php',
+	'field-value-safety-test.php',
+	'schema-acl-test.php',
+	'read-access-test.php',
+	'privilege-guard-test.php',
+	'low-hardening-test.php',
 ];
 
 $php    = escapeshellarg(PHP_BINARY);

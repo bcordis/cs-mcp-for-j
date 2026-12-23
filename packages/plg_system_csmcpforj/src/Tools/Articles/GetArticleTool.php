@@ -18,6 +18,7 @@ use Joomla\CMS\User\User;
 final class GetArticleTool extends AbstractTool
 {
 	use ItemAssociationsTrait;
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Fields\FieldValuesTrait;
 
 	public function getName(): string { return 'get_article'; }
@@ -31,7 +32,8 @@ final class GetArticleTool extends AbstractTool
 			. 'and custom_fields (the Fields tabs: each field\'s id, name, title, type, value and default_value, the same '
 			. 'list get_custom_field_values returns; fields your access level cannot view are left out). '
 			. 'All dates (created, modified, publish_up, publish_down, featured_up, featured_down) are UTC, '
-			. 'in the same format update_article accepts.';
+			. 'in the same format update_article accepts. You see the articles Joomla would show you: with access to the '
+			. 'Articles admin screen, those in your viewing levels; otherwise what the site shows you, plus articles you may edit.';
 	}
 
 	public function getInputSchema(): array
@@ -56,6 +58,7 @@ final class GetArticleTool extends AbstractTool
 			->select([
 				$this->db->quoteName('a.id'), $this->db->quoteName('a.title'), $this->db->quoteName('a.alias'),
 				$this->db->quoteName('a.catid'), $this->db->quoteName('c.title', 'category_title'),
+				$this->db->quoteName('c.access', 'category_access'), $this->db->quoteName('c.published', 'category_published'),
 				$this->db->quoteName('a.introtext'), $this->db->quoteName('a.fulltext'),
 				$this->db->quoteName('a.state'), $this->db->quoteName('a.featured'),
 				$this->db->quoteName('a.language'), $this->db->quoteName('a.access'),
@@ -87,9 +90,10 @@ final class GetArticleTool extends AbstractTool
 			->where($this->db->quoteName('a.id') . ' = ' . $id);
 
 		$row = $this->db->setQuery($query)->loadAssoc();
-		if (!$row) {
-			return ToolResult::error('Article ' . $id . ' not found.');
+		if (!$row || !$this->articleReadable($actor, $row)) {
+			return ToolResult::error('Article ' . $id . ' not found, or your account may not see it.');
 		}
+		unset($row['category_access'], $row['category_published']);
 
 		// The JSON columns as objects. An empty column comes back as {} rather
 		// than [] so the shape matches what update_article accepts.

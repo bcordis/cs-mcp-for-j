@@ -110,11 +110,19 @@ final class LogsController extends BaseController
 			$audit->where($db->quoteName('user_id') . ' = ' . (int) $scope);
 		}
 
-		$protections = (int) $db->setQuery($audit)->loadResult();
+		// The record of what was done to the protections, refused attempts
+		// included, is the audit trail for the people it names: only a Super
+		// User removes it, and that leaves a line.
+		if (!self::isSuperUser()) {
+			$query->whereNotIn($db->quoteName('event'), ActivityLog::AUDIT_EVENTS, ParameterType::STRING);
+			$protections = 0;
+		} else {
+			$protections = (int) $db->setQuery($audit)->loadResult();
+		}
+
 		$db->setQuery($query)->execute();
 		$deleted = (int) $db->getAffectedRows();
 
-		// The record of what was done to the protections doesn't go without a trace.
 		if ($protections > 0) {
 			ActivityLog::warning('auth', 'log.deleted', $user->username . ' (id ' . (int) $user->id . ') deleted ' . $deleted . ' log ' . ($deleted === 1 ? 'entry' : 'entries')
 				. ', ' . $protections . ' of them about protections or restricted tools.', ['user_id' => (int) $user->id]);
@@ -123,12 +131,23 @@ final class LogsController extends BaseController
 		$this->setRedirect(Route::_(self::VIEW_URL, false), Text::plural('COM_CSMCPFORJ_LOGS_N_DELETED', $deleted));
 	}
 
-	/** Clear All empties the whole log, everyone's rows: core.admin only. The new log starts with who cleared it. */
+	/**
+	 * Clear All empties the whole log, everyone's rows, the protection audit
+	 * trail included: Super Users only (core.admin on MCP for J alone is not
+	 * enough, since that is what a delegated administrator holds). The new log
+	 * starts with who cleared it.
+	 */
 	public function purge(): void
 	{
 		$this->checkToken();
 
 		if (!$this->allowed('core.delete') || !$this->allowed('core.admin')) {
+			return;
+		}
+
+		if (!self::isSuperUser()) {
+			$this->setRedirect(Route::_(self::VIEW_URL, false), Text::_('JLIB_APPLICATION_ERROR_ACCESS_FORBIDDEN'), 'error');
+
 			return;
 		}
 
@@ -139,6 +158,13 @@ final class LogsController extends BaseController
 		ActivityLog::warning('auth', 'log.cleared', 'The log was cleared by ' . $user->username . ' (id ' . (int) $user->id . ').', ['user_id' => (int) $user->id]);
 
 		$this->setRedirect(Route::_(self::VIEW_URL, false), Text::_('COM_CSMCPFORJ_LOGS_PURGED'));
+	}
+
+	private static function isSuperUser(): bool
+	{
+		$user = Factory::getApplication()->getIdentity();
+
+		return $user !== null && $user->authorise('core.admin');
 	}
 
 	private function allowed(string $action): bool

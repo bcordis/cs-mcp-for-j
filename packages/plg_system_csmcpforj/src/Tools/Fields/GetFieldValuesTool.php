@@ -24,6 +24,7 @@ use Joomla\CMS\User\User;
  */
 final class GetFieldValuesTool extends AbstractTool
 {
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 	use FieldValuesTrait;
 	use UsersAclTrait;
 
@@ -73,13 +74,13 @@ final class GetFieldValuesTool extends AbstractTool
 
 		if ($context === 'com_content.article') {
 			$catid = $this->itemCategory('#__content', $itemId);
-			if ($catid === null) {
-				return ToolResult::error('Article ' . $itemId . ' not found.');
+			if ($catid === null || !$this->articleIdReadable($actor, $itemId)) {
+				return ToolResult::error('Article ' . $itemId . ' not found, or your account may not see it.');
 			}
 		} elseif ($component === 'com_contact' && in_array($section, ['contact', 'mail'], true)) {
 			$catid = $this->itemCategory('#__contact_details', $itemId);
-			if ($catid === null) {
-				return ToolResult::error('Contact ' . $itemId . ' not found.');
+			if ($catid === null || !$this->contactIdReadable($actor, $itemId)) {
+				return ToolResult::error('Contact ' . $itemId . ' not found, or your account may not see it.');
 			}
 		} elseif ($component === 'com_users' && $section === 'user') {
 			// As get_user: your own account always; anyone else's needs the
@@ -98,8 +99,8 @@ final class GetFieldValuesTool extends AbstractTool
 					->where($this->db->quoteName('id') . ' = ' . $itemId)
 					->where($this->db->quoteName('extension') . ' = ' . $this->db->quote($component))
 			)->loadResult();
-			if ($found === 0) {
-				return ToolResult::error('Category ' . $itemId . ' of ' . $component . ' not found.');
+			if ($found === 0 || !$this->categoryIdReadable($actor, $itemId, $component)) {
+				return ToolResult::error('Category ' . $itemId . ' of ' . $component . ' not found, or your account may not see it.');
 			}
 		}
 

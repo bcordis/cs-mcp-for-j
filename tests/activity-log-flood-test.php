@@ -307,6 +307,26 @@ namespace {
 	$check(count(array_filter($db->rows, static fn ($r) => $r->user_id === 0)) === 0, 'purge: anonymous rows gone before any row with a user');
 	$check(min(array_keys($db->rows)) === 501, 'purge: then the oldest rows of any kind');
 
+	// The protection audit trail is not evicted by other entries.
+	$db = new FakeDb();
+	$make($db, 5, 7, 'warning');
+	foreach ($db->rows as $r) {
+		$r->event = 'auth.protection_kept';
+	}
+	$make($db, 3, 7, 'warning');
+	foreach (array_slice($db->rows, 5, null, true) as $r) {
+		$r->event = 'protections.api_refused';
+	}
+	$make($db, 2, 0, 'warning');
+	foreach (array_slice($db->rows, 8, null, true) as $r) {
+		$r->event = 'protections.api_refused';
+	}
+	$make($db, 3000, 0, 'warning');
+	$make($db, 20500, 5, 'success');
+	ActivityLog::purge($db);
+	$check(count(array_filter($db->rows, static fn ($r) => $r->event !== 'e')) === 10, 'purge: protection audit rows survive the row cap');
+	$check(count($db->rows) === $max, 'purge: the cap is reached by removing other rows');
+
 	$db = new FakeDb();
 	$make($db, 100, 0, 'info');
 	ActivityLog::purge($db);
@@ -380,7 +400,27 @@ namespace {
 	$db = new FakeDb();
 	$row($db, 20010, 'auth.protection_kept');
 	ActivityLog::purge($db);
-	$check(count($db->rows) === $max && min(array_keys($db->rows)) === 11, 'purge: with nothing else left, the oldest protection rows go');
+	$check(count($db->rows) === $max && min(array_keys($db->rows)) === 11, 'purge: with nothing else left, the oldest refused attempts go');
+
+	// A change that did happen stays for the retention period, however full
+	// the table is, and so does one with no user on it (a switch that went off by itself).
+	$db = new FakeDb();
+	$row($db, 40, 'auth.protection_changed');
+	$row($db, 10, 'log.cleared');
+	$row($db, 10, 'restricted.auto_off');
+	foreach (array_slice($db->rows, 50, null, true) as $r) {
+		$r->user_id = 0;
+	}
+	$row($db, 20100, 'auth.protection_kept');
+	$make($db, 300, 0, 'warning');
+	ActivityLog::purge($db);
+	$check(count($db->rows) === $max && $have($db, 'auth.protection_changed') === 40 && $have($db, 'log.cleared') === 10 && $have($db, 'restricted.auto_off') === 10 && $have($db, 'e') === 0,
+		'purge: refused attempts never push out the record of a change that happened');
+	foreach ($db->rows as $r) {
+		$r->created = gmdate('Y-m-d H:i:s', time() - 40 * 86400);
+	}
+	ActivityLog::purge($db);
+	$check($db->rows === [], 'purge: the retention period applies to every entry');
 
 	// Clear All leaves who cleared it.
 	$logs = (string) file_get_contents(dirname(__DIR__) . '/packages/com_csmcpforj/admin/src/Controller/LogsController.php');

@@ -27,6 +27,8 @@ use Joomla\CMS\User\User;
  */
 final class ListArticlesWithSchemaTool extends AbstractTool
 {
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
+
 	public function getName(): string { return 'list_articles_with_schema'; }
 
 	public function getDescription(): string
@@ -66,6 +68,17 @@ final class ListArticlesWithSchemaTool extends AbstractTool
 				. ' ON ' . $this->db->quoteName('s.itemId') . ' = ' . $this->db->quoteName('a.id')
 				. ' AND ' . $this->db->quoteName('s.context') . ' = ' . $this->db->quote('com_content.article')
 			);
+
+		// Only the articles Joomla would list for the caller (ReadAccessTrait).
+		$baseQuery->leftJoin(
+			$this->db->quoteName('#__categories', 'c')
+			. ' ON ' . $this->db->quoteName('c.id') . ' = ' . $this->db->quoteName('a.catid')
+		);
+		$readRule = $this->articlesReadCondition($actor);
+
+		if ($readRule !== '') {
+			$baseQuery->where($readRule);
+		}
 
 		$applyFilters = function ($query) use ($arguments): void {
 			if (isset($arguments['has_schema'])) {

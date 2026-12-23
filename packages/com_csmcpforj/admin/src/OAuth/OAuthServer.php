@@ -76,6 +76,7 @@ final class OAuthServer
 	private const CODE_TTL_SECONDS       = 600;
 	private const REGISTRATIONS_PER_HOUR = 20;
 	private const MAX_REDIRECT_URIS      = 10;
+	private const MAX_REDIRECT_URI_LENGTH = 2000;
 
 	/**
 	 * Client ID Metadata Documents (#53). The URL is stored hashed under this
@@ -414,6 +415,12 @@ final class OAuthServer
 		$clean = [];
 
 		foreach ($uris as $uri) {
+			if (is_string($uri) && strlen($uri) > self::MAX_REDIRECT_URI_LENGTH) {
+				self::refuse('oauth.register', 'invalid_redirect_uri', 'Each redirect URI may be at most ' . self::MAX_REDIRECT_URI_LENGTH . ' characters.');
+
+				return;
+			}
+
 			if (!is_string($uri) || !self::isAcceptableRedirectUri($uri)) {
 				self::refuse('oauth.register', 'invalid_redirect_uri', 'Redirect URIs must be https, a loopback http address, or an app-specific scheme. Got: ' . (is_string($uri) ? mb_substr($uri, 0, 200) : gettype($uri)));
 
@@ -874,7 +881,7 @@ final class OAuthServer
 		}
 
 		foreach ($uris as $uri) {
-			if (!is_string($uri) || !self::isAcceptableRedirectUri($uri)) {
+			if (!is_string($uri) || strlen($uri) > self::MAX_REDIRECT_URI_LENGTH || !self::isAcceptableRedirectUri($uri)) {
 				$why = 'the document lists a redirect URI this site does not accept';
 
 				return null;
@@ -1861,7 +1868,15 @@ final class OAuthServer
 			return self::$validated[$token];
 		}
 
-		self::$validated[$token] = self::doValidate($token);
+		// This runs before sign-in, for anyone who sends a Bearer token. A
+		// database without the OAuth tables (or any other failure) must answer
+		// "not valid", never an error page that could show the query.
+		try {
+			self::$validated[$token] = self::doValidate($token);
+		} catch (\Throwable $e) {
+			self::$rejections[hash('sha256', $token)] = 'The token could not be checked (database error).';
+			self::$validated[$token] = null;
+		}
 
 		return self::$validated[$token];
 	}
@@ -1886,6 +1901,42 @@ final class OAuthServer
 			return is_array($row) ? $row['client_name'] . ' ' . $row['redirect_uris'] : '';
 		} catch (\Throwable $e) {
 			return '';
+		}
+	}
+
+	/**
+	 * Whether this user's connection from this app is still live: the app is
+	 * not disconnected and at least one of its tokens for the user (access or
+	 * refresh) is neither revoked nor expired. Upload links made over OAuth
+	 * stop working once the app is disconnected or signed out. False on error.
+	 */
+	public static function hasLiveGrant(string $clientId, int $userId): bool
+	{
+		if ($clientId === '' || $userId <= 0) {
+			return false;
+		}
+
+		try {
+			$db  = self::db();
+			$now = self::sqlDate();
+			$n   = (int) $db->setQuery(
+				$db->getQuery(true)
+					->select('COUNT(*)')
+					->from($db->quoteName(self::T_TOKENS, 't'))
+					->join('INNER', $db->quoteName(self::T_CLIENTS, 'c') . ' ON ' . $db->quoteName('c.client_id') . ' = ' . $db->quoteName('t.client_id'))
+					->where($db->quoteName('t.client_id') . ' = :c')
+					->where($db->quoteName('t.user_id') . ' = :u')
+					->where($db->quoteName('t.revoked') . ' = 0')
+					->where($db->quoteName('c.revoked') . ' = 0')
+					->where($db->quoteName('t.expires') . ' > :now')
+					->bind(':c', $clientId)
+					->bind(':u', $userId, ParameterType::INTEGER)
+					->bind(':now', $now)
+			)->loadResult();
+
+			return $n > 0;
+		} catch (\Throwable $e) {
+			return false;
 		}
 	}
 

@@ -12,7 +12,9 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Extensions;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\PrivilegeGuard;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Joomla\CMS\Access\Access;
 use Joomla\CMS\Cache\CacheControllerFactoryInterface;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Plugin\PluginHelper;
@@ -51,6 +53,9 @@ use Joomla\CMS\User\User;
  *   its options are not): a custom source could list any package for
  *   apply_joomla_update to install as Joomla, and an .xml source is not
  *   signed.
+ * - com_users: new_usertype / guest_usergroup may not name a group with
+ *   admin rights on the site, and registration may not be switched on while
+ *   new users would join one (Security\PrivilegeGuard).
  */
 final class SetComponentParamsTool extends AbstractTool
 {
@@ -94,7 +99,8 @@ final class SetComponentParamsTool extends AbstractTool
 			. 'get_component_params first to see the option names, choices and current values. '
 			. 'Permissions cannot be changed here (use set_component_permission). Global '
 			. 'Configuration is not a component option and cannot be changed with this tool, and '
-			. 'neither can MCP for J\'s own options or Joomla Update\'s update source. Super Users only.';
+			. 'neither can MCP for J\'s own options or Joomla Update\'s update source. For com_users, new users and guests cannot be '
+			. 'put in a group with administrator rights. Super Users only.';
 	}
 
 	public function getInputSchema(): array
@@ -132,6 +138,11 @@ final class SetComponentParamsTool extends AbstractTool
 
 		if (isset(self::REFUSED_COMPONENTS[$component])) {
 			return ToolResult::error('Refusing to change ' . $component . ': ' . self::REFUSED_COMPONENTS[$component]);
+		}
+
+		if (isset(PrivilegeGuard::KEEP_OPTIONS_COMPONENTS[$component])) {
+			return ToolResult::error('Refused: ' . $component . '\'s options are not changed through MCP: '
+				. PrivilegeGuard::KEEP_OPTIONS_COMPONENTS[$component] . '. Tell the user: a Super User can change them in the Joomla admin.');
 		}
 
 		$patch = $arguments['params'] ?? null;
@@ -173,6 +184,24 @@ final class SetComponentParamsTool extends AbstractTool
 
 		$stored = $this->decodeParams($row['params'] ?? null);
 		$patch  = $this->matchStoredTypes($stored, $patch);
+
+		// New users and guests never join an admin group through MCP.
+		if ($component === 'com_users') {
+			$refusal = PrivilegeGuard::userOptionsRefusal($stored, $patch, static function (int $groupId): bool {
+				foreach (PrivilegeGuard::ADMIN_GROUP_ACTIONS as $action) {
+					if (Access::checkGroup($groupId, $action)) {
+						return true;
+					}
+				}
+
+				return false;
+			});
+
+			if ($refusal !== null) {
+				return ToolResult::error($refusal);
+			}
+		}
+
 		$merged = $this->mergeJsonPatch($stored, $patch);
 
 		$changed = [];

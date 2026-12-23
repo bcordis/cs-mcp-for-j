@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Extensions;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\Security\PrivilegeGuard;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\User\User;
 
@@ -25,6 +26,9 @@ use Joomla\CMS\User\User;
  */
 final class SetPluginParamsTool extends AbstractTool
 {
+	/** Plugin folders MCP for J ships a plugin named csmcpforj in. */
+	private const OWN_FOLDERS = ['system', 'webservices', 'api-authentication'];
+
 	public function getName(): string { return 'set_plugin_params'; }
 
 	public function getDescription(): string
@@ -65,8 +69,11 @@ final class SetPluginParamsTool extends AbstractTool
 			);
 		}
 
-		$folder  = $this->requireString($arguments, 'folder');
-		$element = $this->requireString($arguments, 'element');
+		// Lower-cased: the database compares names without case (and, with most
+		// collations, without accents), so the own-plugin guard below checks the
+		// names of the row it found, not only the names sent.
+		$folder  = PrivilegeGuard::name($this->requireString($arguments, 'folder'));
+		$element = PrivilegeGuard::name($this->requireString($arguments, 'element'));
 		$incoming = $arguments['params'] ?? null;
 		if (!is_array($incoming)) {
 			return ToolResult::error('params must be an object.');
@@ -93,14 +100,28 @@ final class SetPluginParamsTool extends AbstractTool
 		// do (read-only mode, logging, OAuth). set_component_params already
 		// refuses com_csmcpforj; without this the same settings could be
 		// changed here. A Safety Vault switch to allow it is planned (#44).
-		// The names stored in the row it found, not the ones asked for: the
+		// The names stored in the row it found as well as the ones asked for: the
 		// database matches names without regard to case or accents.
-		if (in_array(strtolower((string) $row['folder']), ['system', 'webservices', 'api-authentication'], true) && strtolower((string) $row['element']) === 'csmcpforj') {
+		$foundFolder  = PrivilegeGuard::name((string) $row['folder']);
+		$foundElement = PrivilegeGuard::name((string) $row['element']);
+
+		if (
+			(in_array($folder, self::OWN_FOLDERS, true) && $element === 'csmcpforj')
+			|| (in_array($foundFolder, self::OWN_FOLDERS, true) && $foundElement === 'csmcpforj')
+		) {
 			return ToolResult::error(
 				'Refusing to change MCP for J\'s own plugin settings through MCP. The AI connects through MCP for J, '
 				. 'so changing these could loosen the limits on what it can do. Change them in the Joomla admin '
 				. '(System > Plugins).'
 			);
+		}
+
+		// Sign-in, two-factor and action log plugins (Security\PrivilegeGuard),
+		// by the names of the row found.
+		$guarded = PrivilegeGuard::pluginParamsRefusal($foundFolder, $foundElement);
+
+		if ($guarded !== null) {
+			return ToolResult::error($guarded);
 		}
 
 		// `protected` is a hard refusal — those plugins are flagged by Joomla as

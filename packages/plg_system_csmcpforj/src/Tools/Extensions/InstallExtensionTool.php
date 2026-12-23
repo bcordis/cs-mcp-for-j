@@ -11,6 +11,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Extensions;
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\SafeFetch;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Factory;
@@ -39,8 +40,9 @@ use Joomla\CMS\User\User;
  *   - Hard-gated to core.admin on com_installer (Super Users always pass).
  *     A regular csmcpforj.write grant is NOT sufficient: installing an
  *     extension = arbitrary PHP execution on the server.
- *   - URL scheme allowlist: http:// and https:// only. No file:// /
- *     gopher:// / etc.
+ *   - https:// only (no http://, file://, gopher:// etc.), no user name or
+ *     password in the address, and the host must resolve to public
+ *     addresses only (SafeFetch::publicAddresses()).
  *   - When a local `path` is given it MUST resolve inside the configured
  *     Joomla tmp_path — no traversal to /etc or anywhere else on the box.
  *   - Every call is logged via the application's message queue plus the
@@ -53,7 +55,7 @@ final class InstallExtensionTool extends AbstractTool
 	public function getDescription(): string
 	{
 		return 'Install (or upgrade) a Joomla extension from a URL or local zip. '
-			. 'REQUIRED ARG: url (http/https URL of the package zip) OR path (path to a '
+			. 'REQUIRED ARG: url (https URL of the package zip) OR path (path to a '
 			. 'zip already on the server, inside the configured tmp_path). Triggers a real '
 			. 'Joomla Installer run, so all postflight scripts execute and #__extensions '
 			. 'rows are written exactly as if the operator clicked Install From URL in the '
@@ -69,7 +71,7 @@ final class InstallExtensionTool extends AbstractTool
 		return [
 			'type'     => 'object',
 			'properties' => [
-				'url'  => ['type' => 'string', 'description' => 'http:// or https:// URL of the package zip. Pass this OR path.'],
+				'url'  => ['type' => 'string', 'description' => 'https:// URL of the package zip. Pass this OR path.'],
 				'path' => ['type' => 'string', 'description' => 'Server-relative path to a zip already on disk, inside the configured Joomla tmp_path.'],
 			],
 			'additionalProperties' => false,
@@ -96,7 +98,7 @@ final class InstallExtensionTool extends AbstractTool
 		$path = trim((string) ($arguments['path'] ?? ''));
 
 		if ($url === '' && $path === '') {
-			return ToolResult::error('Provide either url (http(s) URL) or path (local zip).');
+			return ToolResult::error('Provide either url (https URL) or path (local zip).');
 		}
 		if ($url !== '' && $path !== '') {
 			return ToolResult::error('Provide url OR path, not both.');
@@ -210,9 +212,21 @@ final class InstallExtensionTool extends AbstractTool
 	private function resolveLocalZip(string $url, string $path, string $tmpPath): array
 	{
 		if ($url !== '') {
-			$scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
-			if (!in_array($scheme, ['http', 'https'], true)) {
-				return [null, false, 'url must use http:// or https:// (got "' . $scheme . '://").'];
+			$parts  = strlen($url) <= 4000 ? parse_url($url) : false;
+			$scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
+			if ($scheme !== 'https' || empty($parts['host'])) {
+				return [null, false, 'url must be an https:// address (got "' . $scheme . '://").'];
+			}
+			if (isset($parts['user']) || isset($parts['pass'])) {
+				return [null, false, 'url must not contain a user name or password.'];
+			}
+
+			// The package host must be a public address, not this server's own
+			// network (the same rule as upload_media's downloads).
+			try {
+				SafeFetch::publicAddresses((string) $parts['host']);
+			} catch (\RuntimeException $e) {
+				return [null, false, 'Nothing was installed: ' . $e->getMessage()];
 			}
 
 			$downloadedName = InstallerHelper::downloadPackage($url);

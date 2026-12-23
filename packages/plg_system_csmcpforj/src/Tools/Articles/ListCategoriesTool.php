@@ -22,6 +22,8 @@ use Joomla\CMS\User\User;
  */
 final class ListCategoriesTool extends AbstractTool
 {
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
+
 	public function getName(): string { return 'list_categories'; }
 
 	public function getDescription(): string
@@ -66,9 +68,32 @@ final class ListCategoriesTool extends AbstractTool
 		}
 
 		$limit = isset($arguments['limit']) ? max(1, min(500, (int) $arguments['limit'])) : 100;
-		$query->setLimit($limit);
+		$scope = $this->readScope($actor, 'com_content');
 
-		$rows = $this->db->setQuery($query)->loadAssocList() ?: [];
+		if ($scope === 'all') {
+			$query->setLimit($limit);
+			$rows = $this->db->setQuery($query)->loadAssocList() ?: [];
+		} else {
+			// Only the categories Joomla would show this account. Which ones
+			// depends on per-category permissions, so they are picked here
+			// and the limit is applied after.
+			$query->select($this->db->quoteName(['access', 'created_user_id'], ['csmcp_access', 'csmcp_created_user_id']));
+			$rows = [];
+
+			foreach ($this->db->setQuery($query)->loadAssocList() ?: [] as $row) {
+				$check = ['id' => $row['id'], 'access' => $row['csmcp_access'], 'published' => $row['published'],
+					'created_user_id' => $row['csmcp_created_user_id']];
+				unset($row['csmcp_access'], $row['csmcp_created_user_id']);
+
+				if ($this->readCategoryRow($actor, $check, 'com_content', $scope)) {
+					$rows[] = $row;
+
+					if (count($rows) >= $limit) {
+						break;
+					}
+				}
+			}
+		}
 		return ToolResult::json(['count' => count($rows), 'categories' => $rows]);
 	}
 }
