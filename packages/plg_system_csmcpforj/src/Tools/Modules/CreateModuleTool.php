@@ -13,11 +13,13 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Modules;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\Language\Associations;
 use Joomla\CMS\User\User;
 
 final class CreateModuleTool extends AbstractTool
 {
+	use CoreAclTrait;
 	use ModuleFieldsTrait;
 
 	public function getName(): string { return 'create_module'; }
@@ -69,6 +71,17 @@ final class CreateModuleTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		// #45: ModuleController::allowAdd() (Create on Modules), and
+		// ModuleModel::getForm(), which drops the publishing fields of a new
+		// module for anyone without Edit State on Modules.
+		$this->requireCoreAction($actor, 'core.create', 'com_modules', 'add modules');
+		$this->requireCoreStateFields($actor, 'com_modules', array_intersect_key($arguments, array_flip(['published', 'ordering', 'publish_up', 'publish_down'])), ['published' => 0], 'a new module');
+		$canState = $actor->authorise('core.edit.state', 'com_modules');
+
+		if (isset($arguments['client_id']) && !in_array($arguments['client_id'], [0, 1, '0', '1'], true)) {
+			return ToolResult::error('Nothing was saved. client_id must be 0 (site) or 1 (administrator).');
+		}
+
 		$data = [
 			'id'        => 0,
 			'title'     => $this->requireString($arguments, 'title'),
@@ -81,7 +94,8 @@ final class CreateModuleTool extends AbstractTool
 			'params'    => json_encode((object) $this->applyModuleAdvanced($this->mergeJsonPatch([], (array) ($arguments['params'] ?? [])), $arguments)),
 			'client_id' => isset($arguments['client_id']) ? (int) $arguments['client_id'] : 0,
 			'language'  => (string) ($arguments['language'] ?? '*'),
-			'published' => isset($arguments['published']) ? (int) $arguments['published'] : 1,
+			// Without Edit State Joomla saves a new module unpublished.
+			'published' => isset($arguments['published']) ? (int) $arguments['published'] : ($canState ? 1 : 0),
 		];
 
 		if (isset($arguments['ordering'])) {
@@ -111,6 +125,7 @@ final class CreateModuleTool extends AbstractTool
 				return ToolResult::error('A module set to "All" languages cannot have associations. Pass a specific language.');
 			}
 
+			$this->requireModuleAssociations($actor, $associations, 0);
 			$data['associations'] = $associations;
 		}
 
@@ -137,7 +152,11 @@ final class CreateModuleTool extends AbstractTool
 			'module'   => $data['module'],
 			'position' => $data['position'],
 			'edit_url' => 'index.php?option=com_modules&task=module.edit&id=' . $result['id'],
+			'published' => $data['published'],
 		];
+		if (!$canState && !isset($arguments['published'])) {
+			$response['published_note'] = 'Saved unpublished: you don\'t have Edit State on Modules, so Joomla doesn\'t let you publish modules.';
+		}
 		if (!$result['ok'] && $result['error'] !== '') {
 			$response['post_save_warning'] = $result['error'];
 		}

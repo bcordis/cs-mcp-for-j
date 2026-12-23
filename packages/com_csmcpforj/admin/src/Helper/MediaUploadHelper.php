@@ -187,6 +187,18 @@ final class MediaUploadHelper
 		}
 	}
 
+	/** Whether a file or folder is there. */
+	public static function exists(object $model, string $adapter, string $path): bool
+	{
+		try {
+			$model->getFile($adapter, $path);
+
+			return true;
+		} catch (\Joomla\Component\Media\Administrator\Exception\FileNotFoundException) {
+			return false;
+		}
+	}
+
 	/**
 	 * Store one file through Joomla's Media API, after our checks and the image
 	 * processing from Options.
@@ -214,7 +226,7 @@ final class MediaUploadHelper
 
 		if ($ext === 'svg' && !self::params()->get('media_allow_svg', 0)) {
 			throw new McpException(-32602, 'SVG uploads are switched off in MCP for J (an SVG file can carry script). '
-				. 'A Super User can allow them in Components → MCP for Joomla → Options → Media uploads.');
+				. 'A Super User can allow them in Components → MCP for J → Options → Media uploads.');
 		}
 
 		$imageTypes = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif', 'webp' => 'image/webp'];
@@ -236,6 +248,14 @@ final class MediaUploadHelper
 		}
 
 		$app = Factory::getApplication();
+
+		// Replacing a file changes one that is there: Joomla's Media API asks for
+		// Edit for that, not only Create.
+		if ($overwrite && !$actor->authorise('core.edit', 'com_media')
+			&& self::exists($model, $target['adapter'], rtrim($target['path'], '/') . '/' . $filename)) {
+			throw new McpException(-32002, 'Permission denied: ' . $filename . ' already exists in ' . $target['display']
+				. ', and replacing it needs Joomla\'s Edit permission in Media. Choose another name.');
+		}
 
 		try {
 			$storedName = $model->createFile($target['adapter'], $filename, $target['path'], $bytes, $overwrite);

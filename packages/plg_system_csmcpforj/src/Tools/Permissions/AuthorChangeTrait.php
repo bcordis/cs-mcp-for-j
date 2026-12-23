@@ -37,6 +37,45 @@ trait AuthorChangeTrait
 			return;
 		}
 
+		$this->refuseSettingAuthor($field);
+	}
+
+	/**
+	 * The same rule on an existing item, before the user is looked up: an
+	 * account without access to Users gets one answer for a user that exists
+	 * and one that doesn't.
+	 */
+	private function requireMayNameAuthor(User $actor, string $field): void
+	{
+		if (!$actor->authorise('core.manage', 'com_users')) {
+			$this->refuseSettingAuthor($field);
+		}
+	}
+
+	/**
+	 * The same on a new item, where naming yourself is always allowed. True:
+	 * use the caller's own id and look nobody up, because a username can be a
+	 * number that is someone else's id. False: the caller may name anyone.
+	 *
+	 * @param mixed $value the argument as sent: a user id, a username or an email address
+	 */
+	private function namesOnlyThemselves(User $actor, mixed $value, string $field): bool
+	{
+		if ($actor->authorise('core.manage', 'com_users')) {
+			return false;
+		}
+
+		$sent = is_scalar($value) ? mb_strtolower(trim((string) $value)) : '';
+
+		if ($sent === '' || !in_array($sent, [(string) (int) $actor->id, mb_strtolower((string) $actor->username), mb_strtolower((string) $actor->email)], true)) {
+			$this->refuseSettingAuthor($field);
+		}
+
+		return true;
+	}
+
+	private function refuseSettingAuthor(string $field): never
+	{
 		throw new \RuntimeException(
 			'Permission denied: changing ' . $field . ' (the author) needs the "Access Administration Interface" '
 			. 'permission on Users in Joomla, the same as in the Joomla admin, where the change would be ignored. '

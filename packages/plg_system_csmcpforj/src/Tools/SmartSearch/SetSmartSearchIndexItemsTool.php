@@ -62,12 +62,23 @@ final class SetSmartSearchIndexItemsTool extends AbstractTool
 
 		$this->requireCoreAction($actor, $action === 'delete' ? 'core.delete' : 'core.edit.state', 'com_finder', $action . ' Smart Search index items');
 
-		$model = $this->getModel('com_finder', 'Index');
-		$pks   = $ids;
-		$ok    = $action === 'delete' ? $model->delete($pks) : $model->publish($pks, $action === 'publish' ? 1 : 0);
+		$found   = array_values(array_intersect($ids, array_keys($this->coreStates('#__finder_links', 'published', $ids, 'link_id'))));
+		$missing = array_values(array_diff($ids, $found));
 
-		return $ok
-			? ToolResult::json(['ok' => true, 'action' => $action, 'ids' => $ids])
-			: ToolResult::error('Smart Search refused: ' . strip_tags((string) $model->getError()));
+		if ($found === []) {
+			return ToolResult::error('Nothing was changed. No Smart Search index item with id ' . implode(', ', $ids) . '.');
+		}
+
+		$model = $this->getModel('com_finder', 'Index');
+		$pks   = $found;
+		$warning = [];
+
+		if ($action === 'delete') {
+			$warning = $this->coreDeleteForGood($actor, $model, '#__finder_links', 'published', $found, 'com_finder', 'link_id');
+		} elseif (!$model->publish($pks, $action === 'publish' ? 1 : 0)) {
+			return ToolResult::error('Smart Search refused: ' . strip_tags((string) $model->getError()));
+		}
+
+		return ToolResult::json(['ok' => true, 'action' => $action, 'ids' => $found] + ($missing === [] ? [] : ['not_found' => $missing]) + $warning);
 	}
 }

@@ -92,6 +92,11 @@ final class UpdateUserTool extends AbstractTool
 		// fields_changed below is the argument keys, so an unknown one would read as saved.
 		$this->refuseUnknownArguments($arguments);
 
+		// Before "not found", so it doesn't tell which ids exist.
+		if ($id !== (int) $actor->id) {
+			$this->requireUsersRight($actor, 'core.edit', 'editing another user');
+		}
+
 		$model    = $this->getModel('com_users', 'User');
 		$existing = $model->getItem($id);
 		if (!$existing || empty($existing->id)) {

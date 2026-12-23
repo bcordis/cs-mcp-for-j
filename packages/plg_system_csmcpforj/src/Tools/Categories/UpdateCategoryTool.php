@@ -12,7 +12,9 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Categories;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 /**
@@ -40,6 +42,7 @@ use Joomla\CMS\User\User;
 final class UpdateCategoryTool extends AbstractTool
 {
 	use CategoryTagFieldsTrait;
+	use CoreAclTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Articles\ItemAssociationsTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Permissions\AuthorChangeTrait;
 
@@ -96,12 +99,29 @@ final class UpdateCategoryTool extends AbstractTool
 		$id    = $this->requirePositiveInt($arguments, 'id');
 		$model = $this->getModel('com_categories', 'Category');
 
-		$existing = $model->getItem($id);
-		if (!$existing || empty($existing->id)) {
-			return ToolResult::error('Category ' . $id . ' not found.');
+		if ($id === 1) {
+			return ToolResult::error('Nothing was changed. Category 1 is Joomla\'s hidden root category; every other category hangs under it.');
 		}
 
+		$existing = $model->getItem($id);
+		$this->requireCoreItem($actor, $existing && !empty($existing->id) ? explode('.', (string) $existing->extension, 2)[0] : '', 'category ' . $id, 'edit');
+
 		$model->setState($model->getName() . '.extension', $existing->extension);
+
+		// #45: CategoryController::allowEdit() (Edit, or Edit Own on a category
+		// you created), Create on a new parent (as a batch move), and Edit State
+		// for the publishing fields (CategoryModel::getForm() drops them).
+		$extension = (string) $existing->extension;
+		$asset     = $extension . '.category.' . $id;
+		$this->requireCoreEditOrOwn($actor, $asset, (int) ($existing->created_user_id ?? 0), 'edit this category');
+		if (array_key_exists('parent_id', $arguments) && (int) $arguments['parent_id'] !== (int) $existing->parent_id) {
+			// CategoryeditField offers another parent only with Edit State on
+			// the category, and Create on the new parent.
+			$newParent = (int) $arguments['parent_id'];
+			$this->requireCoreAction($actor, 'core.edit.state', $asset, 'move this category');
+			$this->requireCoreAction($actor, 'core.create', $newParent > 1 ? $extension . '.category.' . $newParent : $extension, 'move categories there');
+		}
+		$this->requireCoreStateFields($actor, $asset, array_intersect_key($arguments, array_flip(['published'])), ['published' => (int) $existing->published], 'category ' . $id);
 
 		$data = ['id' => $id];
 		foreach (self::UPDATABLE as $key) {
@@ -118,6 +138,7 @@ final class UpdateCategoryTool extends AbstractTool
 			$data['note'] = $this->ctShortText($arguments['note'], 'note');
 		}
 		if (array_key_exists('created_user_id', $arguments)) {
+			$this->requireMayNameAuthor($actor, 'created_user_id');
 			$data['created_user_id'] = $this->ctUserId($arguments['created_user_id'], 'created_user_id');
 			$this->requireCanSetAuthor($actor, (int) $data['created_user_id'], 'created_user_id', false);
 		}
@@ -161,8 +182,21 @@ final class UpdateCategoryTool extends AbstractTool
 		$rowBefore = $this->ctCategoryRow($id);
 		$warning   = null;
 
-		if (!$this->ctWithVersionNote($versionNote, fn (): bool => (bool) $model->save($this->csmcpApplyFormTextFilters($model, $data)))) {
-			$error = (string) $model->getError();
+		// #47 on Joomla 5: CategoryModel::save() fires onContentAfterSave outside
+		// AdminModel::save()'s try/catch, so a throwing listener escapes instead
+		// of making save() return false. Treat it the same way.
+		$thrown = null;
+		try {
+			$saved = (bool) $this->ctWithVersionNote($versionNote, fn (): bool => (bool) $model->save($this->csmcpApplyFormTextFilters($model, $data)));
+		} catch (McpException $e) {
+			throw $e;
+		} catch (\Throwable $e) {
+			$saved  = false;
+			$thrown = $e;
+		}
+
+		if (!$saved) {
+			$error = $thrown !== null ? $this->exceptionTextForClient($thrown, $actor) : (string) $model->getError();
 
 			// #47: the row may already be stored when a plugin throws after the
 			// save. Then the path rebuild was skipped; do it, and say what happened.

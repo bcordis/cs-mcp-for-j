@@ -59,8 +59,14 @@ final class DeleteScheduledTaskTool extends AbstractTool
 
 		$permanent = !empty($arguments['permanent']);
 
+		$toTrash   = [];
+
 		foreach ($found as $id) {
-			$this->requireCoreAction($actor, 'core.edit.state', 'com_scheduler.task.' . $id, 'trash scheduled task ' . $id);
+			// Joomla asks only for Delete on what is already in the trash.
+			if (!$permanent || (int) ((array) $this->stRow($id))['state'] !== -2) {
+				$this->requireCoreAction($actor, 'core.edit.state', 'com_scheduler.task.' . $id, 'trash scheduled task ' . $id);
+				$toTrash[] = $id;
+			}
 
 			if ($permanent) {
 				$this->requireCoreAction($actor, 'core.delete', 'com_scheduler.task.' . $id, 'delete scheduled task ' . $id);
@@ -68,22 +74,20 @@ final class DeleteScheduledTaskTool extends AbstractTool
 		}
 
 		$model = $this->getModel('com_scheduler', 'Task');
-		$pks   = $found;
+		$pks   = $toTrash;
 
-		if (!$model->publish($pks, -2)) {
+		if ($pks !== [] && !$model->publish($pks, -2)) {
 			return ToolResult::error('Nothing was deleted. com_scheduler refused to trash them: ' . strip_tags((string) $model->getError()));
 		}
 
 		if (!$permanent) {
-			return ToolResult::json(['ok' => true, 'trashed' => $found]);
+			return ToolResult::json(self::coreTrashResult($found, $pks));
 		}
 
-		$pks = $found;
+		$this->requireAllTrashed('#__scheduler_tasks', 'state', $found, 'com_scheduler');
 
-		if (!$model->delete($pks)) {
-			return ToolResult::error('They were trashed, but com_scheduler refused the delete: ' . strip_tags((string) $model->getError()));
-		}
+		$warning = $this->coreDeleteForGood($actor, $model, '#__scheduler_tasks', 'state', $found, 'com_scheduler');
 
-		return ToolResult::json(['ok' => true, 'deleted' => $found]);
+		return ToolResult::json(['ok' => true, 'deleted' => $found] + $warning);
 	}
 }

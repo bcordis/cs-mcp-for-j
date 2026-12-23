@@ -29,7 +29,7 @@ Open **Components → MCP for J → Dashboard**. The *Connect an AI app to this 
 
 ### API tokens
 
-Each Joomla user has their own token: **Users → (your profile) → Joomla API Token → Reset**, then click the eye icon to copy it. The endpoint accepts it as `Authorization: Bearer <token>` or as `X-Joomla-Token: <token>`. Use `X-Joomla-Token` if your client can't send an Authorization header. On cPanel / PHP-FPM hosts, which strip the Authorization header, the installer adds a small rule to `api/.htaccess` to keep it; uninstalling removes it again.
+Each Joomla user has their own token, in their own profile: **User Menu → Edit Account → Joomla API Token → Copy**. If there is none yet, save the profile first; to replace it, set **Reset** to Yes and save. Joomla shows it in full, so don't open that tab while you share your screen, and it never shows anyone else's token. Only the groups under **Allowed User Groups** in the plugin *User - Joomla API Token* get one (Super Users by default); OAuth sign-in works without a token. The endpoint accepts it as `Authorization: Bearer <token>` or as `X-Joomla-Token: <token>`. Use `X-Joomla-Token` if your client can't send an Authorization header. On cPanel / PHP-FPM hosts, which strip the Authorization header, the installer adds a small rule to `api/.htaccess` to keep it; uninstalling removes it again.
 
 A typical client configuration:
 
@@ -57,11 +57,11 @@ If the host strips `Authorization`, use `env_http_headers = { "X-Joomla-Token" =
 
 ## Permissions
 
-The Joomla user who owns the token (or who signed in) is the actor on every tool call. The goal is that MCP for J never grants anything that user couldn't do in the Joomla admin. Since 2.10.0 the user, user group, API token, plugin settings, component Options, permissions and custom field value tools check the same Joomla permissions as the admin screens. The article tools have followed Joomla's article permissions since 2.14.0, and contacts, banners, news feeds, redirects, scheduled tasks, privacy, workflows and the other areas added in 2.17.0 follow theirs. Since 2.19.1 the tools that read articles, categories, menu items and modules show what Joomla would show that user, and template style, template file, Schema.org and custom field value changes need the matching Joomla permission. The other tools that change categories, menus, modules, fields and tags still only check MCP for J's own permissions below; that is being fixed in a coming version ([#45](https://github.com/cybersalt/cs-mcp-for-j/issues/45)). Until then, only grant **Write through MCP endpoint** to groups you'd trust with those areas.
+The Joomla user who owns the token (or who signed in) is the actor on every tool call. The goal is that MCP for J never grants anything that user couldn't do in the Joomla admin. Since 2.10.0 the user, user group, API token, plugin settings, component Options, permissions and custom field value tools check the same Joomla permissions as the admin screens. The article tools have followed Joomla's article permissions since 2.14.0, and contacts, banners, news feeds, redirects, scheduled tasks, privacy, workflows and the other areas added in 2.17.0 follow theirs. Since 2.19.1 the tools that read articles, categories, menu items and modules show what Joomla would show that user, and template style, template file, Schema.org and custom field value changes need the matching Joomla permission. Since 2.19.4 the tools that change categories, menu items, modules, custom fields, field groups and tags do too ([#45](https://github.com/cybersalt/cs-mcp-for-j/issues/45)), and the tools that read tags, fields, field groups and menus show what Joomla would show that user. Lists that come from an admin screen (extensions, plugins, updates, user groups, component permissions, module and menu item types, administrator menu presets, the Schema.org profile, the Joomla update check) need access to that screen. Two differences are on purpose: an account with access to Templates and Edit there may write a site template's styles, images and fonts, which Joomla's own template editor keeps for Super Users; and writing doesn't ask for Administrator Login (nor do the lists just named, the template style and file tools and the translation tools), so an account you make for an AI app can work without being able to log in to the administrator.
 
-- **Web Services Login** (`core.login.api`) gates all of Joomla's API, MCP included. Only Super Users have it by default. Grant it to other groups in **System → Global Configuration → Permissions**.
+- **Web Services Login** (`core.login.api`) gates all of Joomla's API, MCP included. Only Super Users have it by default; without it every request gets 401. Grant it to other groups in **System → Global Configuration → Permissions**. From Joomla 5.4.11 / 6.2.1 on, a group also needs **Access Web Services** (`core.api`) in **Components → MCP for J → Options → Permissions**, or it gets 403.
 - **Use MCP endpoint** (`csmcpforj.use`) allows read tools; **Write through MCP endpoint** (`csmcpforj.write`) allows tools that change things. Set them in **Components → MCP for J → Options → Permissions**. `core.manage` or `core.admin` on the component also pass, so with Joomla's defaults Super Users and Administrators have both. Managers and other groups need them granted. To make only these two count (so a Denied always holds, and Administrators need them granted too), set **Only MCP for J's own permissions count** to Yes in Options (default No).
-- **Sixteen tools are limited to Super Users** whatever the permissions say, because they can change who has power over the site or show its inner workings: `install_extension`, `uninstall_extension`, `install_discovered_extensions`, `set_extension_enabled`, `set_component_permission`, `set_component_params`, `set_plugin_params`, `get_global_configuration`, `set_global_configuration`, `rebuild_update_sites`, `reset_user_mfa`, `create_template_override`, `install_language_pack`, `get_system_information`, `apply_joomla_update`, `fix_database_schema`. The tool table marks them "(Super User)".
+- **Nineteen tools are limited to Super Users** whatever the permissions say, because they can change who has power over the site or show its inner workings: `install_extension`, `uninstall_extension`, `install_discovered_extensions`, `set_extension_enabled`, `set_component_permission`, `set_component_params`, `set_plugin_params`, `get_global_configuration`, `set_global_configuration`, `reset_user_mfa`, `create_template_override`, `install_language_pack`, `get_system_information`, `apply_joomla_update`, `fix_database_schema`, `check_joomla_update`, `joomla_update_healthcheck`, `list_action_logs`, `delete_action_logs`. The tool table marks them "(Super User)". `rebuild_update_sites` needs Configure ACL & Options on the Installer.
 - The user tools follow Joomla's Users permissions: creating, editing and deleting users or groups needs the matching right on Users (plus access to the Users screen), blocking needs Edit State, and only a Super User can change a Super User's account. Reading another user's account, or another user's API token, needs the same rights.
 - `get_plugin_params` needs Edit on Plugins, because plugin settings often hold secrets. `set_item_permission` needs "Configure ACL & Options" on the item's component.
 - MCP for J changes its own settings through MCP only for a short allowlist of harmless ones (`set_mcp_for_j_options`, since 2.18.0); everything else is done in the Joomla admin. Global Configuration can be changed only by a Super User, and only while that restricted tool is switched on (see below).
@@ -217,8 +217,8 @@ Joomla's Banners component (com_banners): banners, clients and tracks. Banner pe
 
 | Tool | Access | What it does |
 |---|---|---|
-| `delete_action_logs` | write | Delete log entries by id, older than N days, or all (Purge). |
-| `list_action_logs` | read | Who did what and when, as on the admin screen; filter by user, extension, item, text, IP, dates; CSV export. |
+| `delete_action_logs` | write (Super User) | Delete log entries by id, older than N days, or all (Purge). |
+| `list_action_logs` | read (Super User) | Who did what and when, as on the admin screen; filter by user, extension, item, text, IP, dates; CSV export. |
 
 ### Private messages (7)
 
@@ -494,8 +494,8 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 | `check_for_updates` | read | List extensions with pending updates from the locally cached update sites. |
 | `clear_cache` | write | Clear Joomla cache like System → Clear Cache (and with the same permission, Access Administration Interface on Cache): every group in every cache folder, page cache included, or one group. |
 | `fetch_rendered_url` | read | Fetch a rendered page from this same Joomla site (same-origin only — no SSRF). Without a Live Site URL (`$live_site` in `configuration.php`), a static file or a page from a server-level cache comes back with its status only (`content_withheld`). |
-| `get_joomla_version` | read | Returns the running Joomla version, codename, release/dev statuses, and the PHP version this Joomla instance is running on. |
-| `get_site_info` | read | Returns site name, base URL, locale, timezone, mailer-from settings, debug/SEF flags, default editor, and basic counts (articles, users,... |
+| `get_joomla_version` | read | Returns the running Joomla version, codename and release/dev statuses, and, for Super Users, the PHP version. |
+| `get_site_info` | read | Returns site name, base URL, locale, timezone, SEF flag and basic counts; Super Users also get the mailer-from settings, debug, default editor and cache. |
 | `list_scheduled_tasks` | read | List Joomla scheduled tasks (System → Manage → Scheduled Tasks). |
 | `get_system_information` | read (Super User) | System Information as its Download as JSON gives it: versions, PHP settings, writable folders, optional PHP info and extensions. |
 
@@ -505,9 +505,9 @@ Joomla's Workflows (com_workflow) for articles or any extension that uses them. 
 |---|---|---|
 | `apply_joomla_update` | write (Super User, restricted) | Apply the currently-available Joomla core update: download the package, extract it, and run the upgrade in sequence. Only while "Install extensions" is switched on, and only from Joomla's official update source (refused while Joomla Update uses a custom URL). |
 | `check_database_schema` | read (Extensions: Manage) | The check on System → Maintenance: Database: schema versions, manifest versions and table-structure problems per extension, Joomla CMS first. |
-| `check_joomla_update` | read | Check whether a Joomla core update is available. |
+| `check_joomla_update` | read (Super User) | Check whether a Joomla core update is available. |
 | `fix_database_schema` | write (Super User) | The Fix button on System → Maintenance: Database, with `confirm=true`; returns the check before and after. |
-| `joomla_update_healthcheck` | read | Run pre-update health checks before applying a Joomla core update. |
+| `joomla_update_healthcheck` | read (Super User) | Run pre-update health checks before applying a Joomla core update. |
 
 ### Admin menu presets (2)
 

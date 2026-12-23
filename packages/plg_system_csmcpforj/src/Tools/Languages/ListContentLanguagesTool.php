@@ -12,11 +12,14 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Languages;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\User\User;
 
 final class ListContentLanguagesTool extends AbstractTool
 {
+	use ReadAccessTrait;
+
 	public function getName(): string { return 'list_content_languages'; }
 
 	public function getDescription(): string
@@ -48,6 +51,12 @@ final class ListContentLanguagesTool extends AbstractTool
 
 		if (isset($arguments['published'])) {
 			$query->where($this->db->quoteName('published') . ' = ' . (int) $arguments['published']);
+		}
+
+		// Without the Languages screen: the published ones in the caller's viewing levels, as the site shows.
+		if ($this->readScope($actor, 'com_languages') === 'site') {
+			$query->where($this->db->quoteName('published') . ' = 1')
+				->where($this->db->quoteName('access') . ' IN (' . implode(',', self::readViewLevels($actor)) . ')');
 		}
 
 		$rows = $this->db->setQuery($query)->loadAssocList() ?: [];

@@ -47,7 +47,7 @@ final class DeleteContentLanguageTool extends AbstractTool
 		$this->refuseUnknownArguments($arguments);
 		$this->requireCoreAction($actor, 'core.delete', 'com_languages', 'delete content languages');
 
-		$ids = array_values(array_filter(array_map('intval', (array) $arguments['lang_ids']), static fn (int $id): bool => $id > 0));
+		$ids = array_values(array_filter(array_unique(array_map('intval', (array) $arguments['lang_ids'])), static fn (int $id): bool => $id > 0));
 		$db  = $this->db;
 		$default = (string) ComponentHelper::getParams('com_languages')->get('site', 'en-GB');
 

@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 /**
@@ -25,6 +26,7 @@ use Joomla\CMS\User\User;
  */
 final class CreateFieldGroupTool extends AbstractTool
 {
+	use CoreAclTrait;
 	use FieldsArgumentsTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Permissions\AuthorChangeTrait;
 
@@ -70,11 +72,21 @@ final class CreateFieldGroupTool extends AbstractTool
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		$context = $this->requireString($arguments, 'context');
+
+		// #45: GroupController::allowAdd() (Create on the context's component);
+		// GroupModel::getForm() drops state without Edit State.
+		$component = explode('.', $context, 2)[0];
+		if ($this->coreAclComponent($component) !== $component) {
+			return ToolResult::error('context must start with a component in lower case, e.g. "com_content.article".');
+		}
+		$this->requireCoreAction($actor, 'core.create', $component, 'add field groups to ' . $component);
+		$this->requireCoreStateFields($actor, $component, array_intersect_key($arguments, array_flip(['state'])), ['state' => 0], 'a new field group');
+		$canState = $actor->authorise('core.edit.state', $component);
 		$data = [
 			'id'          => 0,
 			'title'       => $this->requireString($arguments, 'title'),
 			'context'     => $context,
-			'state'       => isset($arguments['state']) ? $this->fieldState($arguments['state']) : 1,
+			'state'       => isset($arguments['state']) ? $this->fieldState($arguments['state']) : ($canState ? 1 : 0),
 			'access'      => isset($arguments['access']) ? (int) $arguments['access'] : 1,
 			'language'    => (string) ($arguments['language'] ?? '*'),
 			'description' => (string) ($arguments['description'] ?? ''),
@@ -87,7 +99,7 @@ final class CreateFieldGroupTool extends AbstractTool
 			$data['ordering'] = (int) $arguments['ordering'];
 		}
 		if (isset($arguments['created_by'])) {
-			$data['created_by'] = $this->fieldCreatorId($arguments['created_by'], 'created_by');
+			$data['created_by'] = $this->namesOnlyThemselves($actor, $arguments['created_by'], 'created_by') ? (int) $actor->id : $this->fieldCreatorId($arguments['created_by'], 'created_by');
 			$this->requireCanSetAuthor($actor, (int) $data['created_by'], 'created_by', true);
 		}
 		if (isset($arguments['created'])) {
@@ -104,9 +116,12 @@ final class CreateFieldGroupTool extends AbstractTool
 			return ToolResult::error('com_fields rejected the field group: ' . ($result['error'] ?: 'unknown error'));
 		}
 
-		$response = ['ok' => true, 'id' => $result['id'], 'title' => $data['title'], 'context' => $context];
+		$response = ['ok' => true, 'id' => $result['id'], 'title' => $this->coreSavedTitle('#__fields_groups', (int) $result['id'], $data['title']), 'context' => $context];
 		if (!$result['ok'] && $result['error'] !== '') {
 			$response['post_save_warning'] = $result['error'];
+		}
+		if (!$canState && !isset($arguments['state'])) {
+			$response['published_note'] = 'Saved unpublished: you don\'t have Edit State on ' . $component . ', so Joomla doesn\'t let you publish field groups.';
 		}
 		return ToolResult::json($response);
 	}

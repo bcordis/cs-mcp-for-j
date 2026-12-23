@@ -116,6 +116,16 @@ trait ArticleAuthorTrait
 		return $this->authorShape(reset($candidates));
 	}
 
+	/** The title as saved: Joomla's form filter may have changed the one sent. */
+	private function storedArticleTitle(int $id, string $sent): string
+	{
+		$db    = $this->db;
+		$saved = $db->setQuery($db->getQuery(true)->select($db->quoteName('title'))->from($db->quoteName('#__content'))
+			->where($db->quoteName('id') . ' = ' . $id))->loadResult();
+
+		return $saved !== null ? (string) $saved : $sent;
+	}
+
 	/** `created_by_alias` must be a string; an empty string clears it. */
 	private function articleAuthorAlias(mixed $value): string
 	{

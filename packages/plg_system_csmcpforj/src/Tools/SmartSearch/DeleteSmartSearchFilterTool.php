@@ -49,11 +49,15 @@ final class DeleteSmartSearchFilterTool extends AbstractTool
 			return ToolResult::error('Nothing was deleted. Pass id or ids.');
 		}
 
-		$model = $this->getModel('com_finder', 'Filter');
-		$pks   = $ids;
+		$found   = array_values(array_intersect($ids, array_keys($this->coreStates('#__finder_filters', 'state', $ids, 'filter_id'))));
+		$missing = array_values(array_diff($ids, $found));
 
-		return $model->delete($pks)
-			? ToolResult::json(['ok' => true, 'deleted' => $ids])
-			: ToolResult::error('Smart Search refused: ' . strip_tags((string) $model->getError()));
+		if ($found === []) {
+			return ToolResult::error('Nothing was deleted. No Smart Search filter with id ' . implode(', ', $ids) . '.');
+		}
+
+		$warning = $this->coreDeleteForGood($actor, $this->getModel('com_finder', 'Filter'), '#__finder_filters', 'state', $found, 'com_finder', 'filter_id');
+
+		return ToolResult::json(['ok' => true, 'deleted' => $found] + ($missing === [] ? [] : ['not_found' => $missing]) + $warning);
 	}
 }

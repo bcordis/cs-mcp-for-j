@@ -326,6 +326,8 @@ final class HtmlView extends BaseHtmlView
 						->select('COUNT(*)')
 						->from($db->quoteName(\Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog::TABLE))
 						->whereIn($db->quoteName('source'), ['oauth', 'auth'], \Joomla\Database\ParameterType::STRING)
+						// A changed setting or a cleared log is a warning too, but not a failed sign-in.
+						->whereNotIn($db->quoteName('event'), \Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog::AUDIT_EVENTS, \Joomla\Database\ParameterType::STRING)
 						->whereIn($db->quoteName('status'), ['warning', 'error'], \Joomla\Database\ParameterType::STRING)
 						->where($db->quoteName('created') . ' >= ' . $db->quote(gmdate('Y-m-d H:i:s', time() - 86400)))
 				)->loadResult();

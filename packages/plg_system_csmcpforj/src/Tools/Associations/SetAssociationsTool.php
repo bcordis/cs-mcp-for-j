@@ -58,6 +58,7 @@ final class SetAssociationsTool extends AbstractTool
 
 		$type      = (string) $arguments['type'];
 		$extension = $this->asExtension($arguments);
+		$this->asRequireScreen($actor, $type, $extension);
 		$wanted    = [];
 
 		foreach ((array) $arguments['items'] as $tag => $id) {
@@ -79,14 +80,13 @@ final class SetAssociationsTool extends AbstractTool
 		foreach ($wanted as $tag => $id) {
 			$item = $items[$id] ?? null;
 
-			if ($item === null) {
-				$problems[] = $tag . ': no ' . $type . ' with id ' . $id . ($type === 'category' ? ' in ' . $extension : '') . ' (trashed ones don\'t count)';
+			// One answer for a missing item and one you may not edit.
+			if ($item === null || !$this->asCanEdit($actor, $type, $item, $extension)) {
+				$problems[] = $tag . ': there is no ' . $type . ' ' . $id . ($type === 'category' ? ' in ' . $extension : '') . ' that you may edit (trashed ones don\'t count)';
 			} elseif ((string) $item['language'] !== $tag) {
 				$problems[] = $tag . ': ' . $type . ' ' . $id . ' is in language "' . $item['language'] . '"';
 			} elseif (!isset($languages[$tag])) {
 				$problems[] = $tag . ': not a published content language';
-			} elseif (!$this->asCanEdit($actor, $type, $item, $extension)) {
-				$problems[] = $tag . ': you may not edit ' . $type . ' ' . $id . ' (the same rule as in the Joomla admin)';
 			}
 		}
 

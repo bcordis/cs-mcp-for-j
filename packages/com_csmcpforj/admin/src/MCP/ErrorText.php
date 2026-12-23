@@ -43,7 +43,7 @@ use Throwable;
  */
 final class ErrorText
 {
-	private const LOGS_HINT = 'What kind of error, and where in the code, is in Components → MCP for Joomla → Logs.';
+	private const LOGS_HINT = 'What kind of error, and where in the code, is in Components → MCP for J → Logs.';
 
 	/**
 	 * @param string|null $logEvent Activity-log event for the full exception, or null when

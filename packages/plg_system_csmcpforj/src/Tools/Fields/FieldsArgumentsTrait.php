@@ -23,6 +23,30 @@ use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 trait FieldsArgumentsTrait
 {
 	/**
+	 * group_id must be 0 (none) or a group of the field's own context, which is
+	 * all the Field Group box offers.
+	 */
+	private function requireFieldGroupOfContext(int $groupId, string $context): void
+	{
+		if ($groupId === 0) {
+			return;
+		}
+
+		$db    = $this->db;
+		$found = $groupId > 0 && (int) $db->setQuery(
+			$db->getQuery(true)
+				->select('COUNT(*)')
+				->from($db->quoteName('#__fields_groups'))
+				->where($db->quoteName('id') . ' = ' . $groupId)
+				->where($db->quoteName('context') . ' = ' . $db->quote($context))
+		)->loadResult() > 0;
+
+		if (!$found) {
+			throw new McpException(-32602, 'Nothing was saved. group_id ' . $groupId . ' is not a field group of ' . $context . ' (0 = none; list_field_groups shows them).');
+		}
+	}
+
+	/**
 	 * state: 1 published, 0 unpublished, 2 archived, -2 trashed (the Status
 	 * list on Joomla 6.2's field and field-group edit screens).
 	 */

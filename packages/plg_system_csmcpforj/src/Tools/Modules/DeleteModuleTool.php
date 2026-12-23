@@ -13,11 +13,13 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Modules;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
-use Joomla\CMS\Factory;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 final class DeleteModuleTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'delete_module'; }
 
 	public function getDescription(): string { return 'Trash or permanently delete module(s). Default: trash.'; }
@@ -47,6 +49,23 @@ final class DeleteModuleTool extends AbstractTool
 		$ids = array_values(array_unique(array_filter($ids, fn ($i) => $i > 0)));
 		if ($ids === []) {
 			return ToolResult::error('Provide id or ids[].');
+		}
+
+		// #45: Edit State to trash, Delete to delete, on each module's own
+		// asset (ModuleModel::canEditState() / delete()), and Modules' Access
+		// Administration Interface, checked for every module before anything
+		// changes.
+		$action = !empty($arguments['permanent']) ? 'core.delete' : 'core.edit.state';
+		foreach ($ids as $moduleId) {
+			$this->requireCoreAction($actor, $action, 'com_modules.module.' . $moduleId, ($action === 'core.delete' ? 'delete module ' : 'trash module ') . $moduleId);
+		}
+
+		$db      = $this->db;
+		$found   = array_map('intval', $db->setQuery($db->getQuery(true)->select($db->quoteName('id'))->from($db->quoteName('#__modules'))
+			->whereIn($db->quoteName('id'), $ids))->loadColumn() ?: []);
+		$missing = array_values(array_diff($ids, $found));
+		if ($missing !== []) {
+			return ToolResult::error('Nothing was changed. No module with id ' . implode(', ', $missing) . '.');
 		}
 
 		$model = $this->getModel('com_modules', 'Module');
@@ -84,20 +103,16 @@ final class DeleteModuleTool extends AbstractTool
 				);
 			}
 
-			$idsCopy = $ids;
+			$warning = $this->coreDeleteForGood($actor, $model, '#__modules', 'published', $ids, 'com_modules');
 
-			if (!$model->delete($idsCopy)) {
-				return ToolResult::error('Permanent delete rejected: ' . $this->modelFailureReason($model));
-			}
-
-			return ToolResult::json(['ok' => true, 'deleted' => $ids, 'permanent' => true]);
+			return ToolResult::json(['ok' => true, 'deleted' => $ids, 'permanent' => true] + $warning);
 		}
 
 		$idsCopy = $ids;
 		if (!$model->publish($idsCopy, -2)) {
-			return ToolResult::error('Trash rejected: ' . $this->modelFailureReason($model));
+			return ToolResult::error('Trash rejected: ' . ($this->coreModelReason($model) ?: 'com_modules gave no reason.'));
 		}
-		return ToolResult::json(['ok' => true, 'trashed' => $ids, 'permanent' => false]);
+		return ToolResult::json(self::coreTrashResult($ids, $idsCopy));
 	}
 
 	/**
@@ -122,42 +137,4 @@ final class DeleteModuleTool extends AbstractTool
 
 		return $out;
 	}
-
-	/**
-	 * Why did a core model call fail?
-	 *
-	 * getError() is the obvious place and is frequently empty: several core
-	 * models push the reason onto the application message queue and simply
-	 * `return;`, leaving getError() untouched. Reading only getError() yields an
-	 * error string with no reason in it, which is worse than useless — it tells
-	 * the caller something went wrong while withholding the one fact they need.
-	 *
-	 * So: prefer getError(), fall back to whatever the model enqueued, and say
-	 * plainly when neither channel produced anything.
-	 */
-	private function modelFailureReason(object $model): string
-	{
-		$error = method_exists($model, 'getError') ? trim((string) $model->getError()) : '';
-
-		if ($error !== '') {
-			return $error;
-		}
-
-		$queued = [];
-
-		foreach ((array) Factory::getApplication()->getMessageQueue() as $message) {
-			$text = trim((string) ($message['message'] ?? ''));
-
-			if ($text !== '' && in_array(($message['type'] ?? ''), ['error', 'warning'], true)) {
-				$queued[] = $text;
-			}
-		}
-
-		if ($queued !== []) {
-			return implode(' ', array_unique($queued));
-		}
-
-		return 'the model refused without reporting a reason (nothing in getError() and nothing enqueued).';
-	}
-
 }

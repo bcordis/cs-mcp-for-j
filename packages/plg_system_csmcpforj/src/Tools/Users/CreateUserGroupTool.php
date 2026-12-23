@@ -76,7 +76,8 @@ final class CreateUserGroupTool extends AbstractTool
 		$response = [
 			'ok'        => true,
 			'id'        => $result['id'],
-			'title'     => $title,
+			'title'     => (string) ($this->db->setQuery($this->db->getQuery(true)->select($this->db->quoteName('title'))
+				->from($this->db->quoteName('#__usergroups'))->where($this->db->quoteName('id') . ' = ' . (int) $result['id']))->loadResult() ?? $title),
 			'parent_id' => $parentId,
 		];
 		if (!$result['ok'] && $result['error'] !== '') {

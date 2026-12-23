@@ -12,13 +12,16 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Categories;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\User\User;
 
 final class CreateCategoryTool extends AbstractTool
 {
 	use CategoryTagFieldsTrait;
+	use CoreAclTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Articles\ItemAssociationsTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Permissions\AuthorChangeTrait;
 
@@ -69,6 +72,13 @@ final class CreateCategoryTool extends AbstractTool
 		$title     = $this->requireString($arguments, 'title');
 		$extension = $this->requireString($arguments, 'extension');
 
+		// A component, or a section of one ("com_users.notes"). Joomla's root
+		// category has the extension "system", which has no screen.
+		if (preg_match('/^com_[a-z0-9_]+(\.[a-z0-9_]+)?$/', $extension) !== 1) {
+			return ToolResult::error('Nothing was saved. extension must be a component such as com_content or com_contact.');
+		}
+		$this->requireCoreScreen($actor, explode('.', $extension, 2)[0], 'add categories here');
+
 		$alias = (string) ($arguments['alias'] ?? '');
 		if ($alias === '') {
 			$alias = OutputFilter::stringURLSafe($title);
@@ -76,6 +86,16 @@ final class CreateCategoryTool extends AbstractTool
 
 		$parentId = isset($arguments['parent_id']) ? (int) $arguments['parent_id'] : 1;
 		$this->ctCheckParent('#__categories', $parentId, 0, $extension);
+
+		// #45: Create on the parent category (or the component at the top level),
+		// as CategoryController::allowAdd() and the parent field allow; Edit State
+		// on the component for the publishing fields (CategoryModel::getForm()
+		// drops them for a new category without it).
+		$parentAsset = $parentId > 1 ? $extension . '.category.' . $parentId : $extension;
+		$this->requireCoreAction($actor, 'core.create', $parentAsset, 'add categories here');
+		$stateAsset = explode('.', $extension, 2)[0];
+		$this->requireCoreStateFields($actor, $stateAsset, array_intersect_key($arguments, array_flip(['published'])), ['published' => 0], 'a new category');
+		$canState = $actor->authorise('core.edit.state', $stateAsset);
 
 		$catParams = array_key_exists('params', $arguments) ? $this->ctJsonArg($arguments['params'], 'cat_params', 'params') : [];
 
@@ -87,6 +107,10 @@ final class CreateCategoryTool extends AbstractTool
 			$catParams['workflow_id'] = 'use_default';
 		}
 
+		if (array_key_exists('created_user_id', $arguments)) {
+			$arguments['created_user_id'] = $this->namesOnlyThemselves($actor, $arguments['created_user_id'], 'created_user_id') ? (int) $actor->id : $arguments['created_user_id'];
+		}
+
 		$data = [
 			'id'          => 0,
 			'parent_id'   => $parentId,
@@ -96,7 +120,7 @@ final class CreateCategoryTool extends AbstractTool
 			'description' => (string) ($arguments['description'] ?? ''),
 			'metadesc'    => (string) ($arguments['metadesc'] ?? ''),
 			'metakey'     => (string) ($arguments['metakey'] ?? ''),
-			'published'   => isset($arguments['published']) ? (int) $arguments['published'] : 1,
+			'published'   => isset($arguments['published']) ? (int) $arguments['published'] : ($canState ? 1 : 0),
 			'language'    => (string) ($arguments['language'] ?? '*'),
 			'access'      => isset($arguments['access']) ? (int) $arguments['access'] : 1,
 			'params'      => $this->ctMergeJson('{}', $catParams),
@@ -131,7 +155,17 @@ final class CreateCategoryTool extends AbstractTool
 		$model->setState($model->getName() . '.extension', $extension);
 
 		$maxIdBefore = $this->ctMaxCategoryId();
-		$result      = $this->ctWithVersionNote($versionNote, fn (): array => $this->saveAdminModel($model, $data));
+		try {
+			$result = $this->ctWithVersionNote($versionNote, fn (): array => $this->saveAdminModel($model, $data));
+		} catch (McpException $e) {
+			throw $e;
+		} catch (\Throwable $e) {
+			// #47 on Joomla 5: CategoryModel::save() fires onContentAfterSave itself,
+			// outside AdminModel::save()'s try/catch, so a throwing listener escapes
+			// here instead of making save() return false (Joomla 6 catches it).
+			// Same recovery as on Joomla 6 below; nothing stored = the plain error.
+			$result = ['ok' => false, 'id' => 0, 'error' => $this->exceptionTextForClient($e, $actor)];
+		}
 
 		// #47: a plugin that throws after the row is stored leaves it saved with
 		// an empty path and no id in the model state. Find it, finish the save.
@@ -149,13 +183,16 @@ final class CreateCategoryTool extends AbstractTool
 			return ToolResult::error('com_categories rejected the category: ' . ($result['error'] ?: 'unknown error'));
 		}
 
-		$response = ['ok' => true, 'id' => $result['id'], 'title' => $title, 'alias' => $alias, 'extension' => $extension];
+		$response = ['ok' => true, 'id' => $result['id'], 'title' => $this->coreSavedTitle('#__categories', (int) $result['id'], $title), 'alias' => $alias, 'extension' => $extension];
 		if (!$result['ok']) {
 			$response['post_save_warning'] = 'The category was saved'
 				. ($pathRebuilt ? ' and its path was built' : ', but its path could not be built (open and save it once in the admin)')
 				. '. A plugin reported an error after the save: '
 			. $this->exceptionTextForClient(new \RuntimeException($result['error'] ?: 'unknown error'), $actor)
 				. (array_key_exists('associations', $data) ? ' Language associations were not saved; set them with update_category.' : '');
+		}
+		if (!$canState && !isset($arguments['published'])) {
+			$response['published_note'] = 'Saved unpublished: you don\'t have Edit State on ' . $stateAsset . ', so Joomla doesn\'t let you publish categories.';
 		}
 		return ToolResult::json($response);
 	}

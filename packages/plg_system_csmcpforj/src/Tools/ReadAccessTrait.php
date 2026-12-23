@@ -14,8 +14,8 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools;
 use Joomla\CMS\User\User;
 
 /**
- * What the read tools (articles, categories, menu items, modules) may show a
- * caller, the same as Joomla would show that user:
+ * What the read tools (articles, categories, menus and menu items, modules,
+ * tags, custom fields and field groups) may show a caller, the same as Joomla would show that user:
  *
  *   - "all":   Super Users see everything, as in Joomla.
  *   - "admin": with Access Administration Interface on the component, the
@@ -155,6 +155,85 @@ trait ReadAccessTrait
 		}
 
 		return $types;
+	}
+
+	/**
+	 * Whether Joomla would show a tag (a row with access and published) to the
+	 * caller: everything to a Super User; with the Tags screen, any state in
+	 * their viewing levels (TagsModel); otherwise published ones in their
+	 * viewing levels, as the site's tag list.
+	 *
+	 * @param array<string, mixed> $row
+	 */
+	private function readTagRow(User $actor, array $row, string $scope): bool
+	{
+		return $scope === 'all' || (self::readLevelAllowed($actor, $row['access'] ?? -1)
+			&& ($scope === 'admin' || (int) ($row['published'] ?? 0) === 1));
+	}
+
+	/**
+	 * The tags on an item (id, title), without the ones the site hides from the
+	 * caller: unpublished, or outside their viewing levels.
+	 *
+	 * @param list<array{id: int, title: string}> $tags from AbstractTool::itemTags()
+	 * @return list<array{id: int, title: string}>
+	 */
+	private function readVisibleTags(User $actor, array $tags): array
+	{
+		$scope = $this->readScope($actor, 'com_tags');
+
+		if ($tags === [] || $scope === 'all') {
+			return $tags;
+		}
+
+		$db   = $this->db;
+		$rows = $db->setQuery(
+			$db->getQuery(true)
+				->select($db->quoteName(['id', 'access', 'published']))
+				->from($db->quoteName('#__tags'))
+				->whereIn($db->quoteName('id'), array_map('intval', array_column($tags, 'id')))
+		)->loadAssocList('id') ?: [];
+
+		return array_values(array_filter($tags, fn (array $tag): bool => isset($rows[$tag['id']]) && $this->readTagRow($actor, $rows[$tag['id']], $scope)));
+	}
+
+	/**
+	 * Whether Joomla would show a custom field or a field group to the caller.
+	 * com_fields has no permission of its own: its screens ask for Access
+	 * Administration Interface on the component the context belongs to
+	 * ("com_content" for "com_content.article"), and list what is in the
+	 * user's viewing levels, a field's group included (FieldsModel,
+	 * GroupsModel). Anyone else gets the fields the site shows them
+	 * (FieldsHelper::getFields()): published, in a published group.
+	 *
+	 * A field's row needs group_id, group_access and group_state (from its
+	 * group, null without one) as well as context, access and state.
+	 *
+	 * @param array<string, mixed> $row
+	 */
+	private function readFieldRow(User $actor, array $row): bool
+	{
+		$scope = $this->readScope($actor, self::readContextComponent($row));
+
+		if ($scope === 'all') {
+			return true;
+		}
+
+		$grouped = (int) ($row['group_id'] ?? 0) > 0;
+
+		if (!self::readLevelAllowed($actor, $row['access'] ?? -1)
+			|| ($grouped && !self::readLevelAllowed($actor, $row['group_access'] ?? -1))) {
+			return false;
+		}
+
+		return $scope === 'admin'
+			|| ((int) ($row['state'] ?? 0) === 1 && (!$grouped || (int) ($row['group_state'] ?? 0) === 1));
+	}
+
+	/** @param array<string, mixed> $row A field or field group row, with its context. */
+	private static function readContextComponent(array $row): string
+	{
+		return strtolower(explode('.', (string) ($row['context'] ?? ''), 2)[0]);
 	}
 
 	/** Take out what Joomla shows on its admin screens only (the note, a login name). */
@@ -306,7 +385,7 @@ trait ReadAccessTrait
 		$db  = $this->db;
 		$row = $db->setQuery(
 			$db->getQuery(true)
-				->select($db->quoteName(['a.id', 'a.created_by', 'a.access', 'a.published', 'a.publish_up', 'a.publish_down']))
+				->select($db->quoteName(['a.id', 'a.catid', 'a.created_by', 'a.access', 'a.published', 'a.publish_up', 'a.publish_down']))
 				->select([$db->quoteName('c.access', 'category_access'), $db->quoteName('c.published', 'category_published')])
 				->from($db->quoteName('#__contact_details', 'a'))
 				->leftJoin($db->quoteName('#__categories', 'c') . ' ON ' . $db->quoteName('c.id') . ' = ' . $db->quoteName('a.catid'))
@@ -323,7 +402,8 @@ trait ReadAccessTrait
 			return true;
 		}
 
-		$asset = 'com_contact.contact.' . (int) $row['id'];
+		// Contacts have no asset of their own: ContactController checks the category.
+		$asset = 'com_contact.category.' . (int) $row['catid'];
 
 		if ($actor->authorise('core.edit', $asset)
 			|| ((int) $actor->id > 0 && $actor->authorise('core.edit.own', $asset) && (int) $row['created_by'] === (int) $actor->id)) {

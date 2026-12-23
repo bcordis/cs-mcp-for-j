@@ -66,7 +66,8 @@ final class ClearCacheTool extends AbstractTool
 	{
 		$this->refuseUnknownArguments($arguments);
 
-		// System → Clear Cache's own gate.
+		// #45: System → Clear Cache needs Access Administration Interface on
+		// Cache (com_cache's dispatcher; Joomla gives it to Administrators).
 		$this->requireCoreAction($actor, 'core.manage', 'com_cache', 'clear the cache');
 
 		$group    = trim((string) ($arguments['group'] ?? ''));

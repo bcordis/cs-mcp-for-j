@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\SchemaOrg;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Plugin\System\Csmcpforj\Tools\Articles\ArticleAclTrait;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\Contacts\ContactEditTrait;
 use Joomla\CMS\User\User;
 use Joomla\Database\ParameterType;
 
@@ -32,6 +33,7 @@ use Joomla\Database\ParameterType;
 trait SchemaAclTrait
 {
 	use ArticleAclTrait;
+	use ContactEditTrait;
 
 	/**
 	 * @param bool $mustExist False lets a Super User clear a row left behind
@@ -39,38 +41,26 @@ trait SchemaAclTrait
 	 */
 	private function requireCanEditSchemaItem(User $actor, string $context, int $itemId, bool $mustExist = true): void
 	{
-		$db = $this->db;
+		if ($context === 'com_contact.contact') {
+			$this->requireContactEdit($actor, $itemId, $mustExist);
 
-		if ($context === 'com_content.article' || $context === 'com_contact.contact') {
-			$table = $context === 'com_content.article' ? '#__content' : '#__contact_details';
-			$item  = $db->setQuery($db->getQuery(true)
+			return;
+		}
+
+		if ($context === 'com_content.article') {
+			$db   = $this->db;
+			$item = $db->setQuery($db->getQuery(true)
 				->select($db->quoteName(['id', 'created_by']))
-				->from($db->quoteName($table))
+				->from($db->quoteName('#__content'))
 				->where($db->quoteName('id') . ' = :id')->bind(':id', $itemId, ParameterType::INTEGER))->loadObject();
 
-			if (!$item) {
-				if (!$mustExist && $actor->authorise('core.admin')) {
-					return;
-				}
-
-				throw new McpException(-32602, ($context === 'com_content.article' ? 'Article ' : 'Contact ') . $itemId . ' not found.');
-			}
-
-			if ($context === 'com_content.article') {
+			if ($item) {
 				$this->requireArticleEdit($actor, $item);
-
-				return;
+			} elseif ($mustExist || !$actor->authorise('core.admin')) {
+				$this->refuseArticleEdit($actor, $itemId);
 			}
 
-			$asset = 'com_contact.contact.' . $itemId;
-
-			if ($actor->authorise('core.edit', $asset)
-				|| ($actor->authorise('core.edit.own', $asset) && (int) $item->created_by === (int) $actor->id)) {
-				return;
-			}
-
-			throw new McpException(-32002, 'Permission denied: you may not edit contact ' . $itemId
-				. '. That needs Joomla\'s Edit permission, or Edit Own on a contact you created.');
+			return;
 		}
 
 		if (!$actor->authorise('core.admin')) {

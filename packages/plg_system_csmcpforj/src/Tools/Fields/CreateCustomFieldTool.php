@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 /**
@@ -25,6 +26,7 @@ use Joomla\CMS\User\User;
  */
 final class CreateCustomFieldTool extends AbstractTool
 {
+	use CoreAclTrait;
 	use FieldsArgumentsTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Permissions\AuthorChangeTrait;
 
@@ -79,6 +81,17 @@ final class CreateCustomFieldTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		// #45: FieldController::allowAdd() (Create on the context's component,
+		// whose Access Administration Interface the Fields screen asks for);
+		// FieldModel::getForm() drops state without Edit State.
+		$component = explode('.', $this->requireString($arguments, 'context'), 2)[0];
+		if ($this->coreAclComponent($component) !== $component) {
+			return ToolResult::error('context must start with a component in lower case, e.g. "com_content.article".');
+		}
+		$this->requireCoreAction($actor, 'core.create', $component, 'add custom fields to ' . $component);
+		$this->requireCoreStateFields($actor, $component, array_intersect_key($arguments, array_flip(['state'])), ['state' => 0], 'a new custom field');
+		$canState = $actor->authorise('core.edit.state', $component);
+
 		$data = [
 			'id'            => 0,
 			'title'         => $this->requireString($arguments, 'title'),
@@ -90,7 +103,7 @@ final class CreateCustomFieldTool extends AbstractTool
 			'note'          => (string) ($arguments['note'] ?? ''),
 			'required'      => isset($arguments['required']) ? (int) $arguments['required'] : 0,
 			'default_value' => (string) ($arguments['default_value'] ?? ''),
-			'state'         => isset($arguments['state']) ? $this->fieldState($arguments['state']) : 1,
+			'state'         => isset($arguments['state']) ? $this->fieldState($arguments['state']) : ($canState ? 1 : 0),
 			'group_id'      => isset($arguments['group_id']) ? (int) $arguments['group_id'] : 0,
 			'access'        => isset($arguments['access']) ? (int) $arguments['access'] : 1,
 			'language'      => (string) ($arguments['language'] ?? '*'),
@@ -113,12 +126,14 @@ final class CreateCustomFieldTool extends AbstractTool
 			$data['ordering'] = (int) $arguments['ordering'];
 		}
 		if (isset($arguments['created_user_id'])) {
-			$data['created_user_id'] = $this->fieldCreatorId($arguments['created_user_id'], 'created_user_id');
+			$data['created_user_id'] = $this->namesOnlyThemselves($actor, $arguments['created_user_id'], 'created_user_id') ? (int) $actor->id : $this->fieldCreatorId($arguments['created_user_id'], 'created_user_id');
 			$this->requireCanSetAuthor($actor, (int) $data['created_user_id'], 'created_user_id', true);
 		}
 		if (isset($arguments['created_time'])) {
 			$data['created_time'] = $this->fieldCreatedDate($arguments['created_time'], 'created_time');
 		}
+
+		$this->requireFieldGroupOfContext((int) $data['group_id'], (string) $data['context']);
 
 		$model = $this->getModel('com_fields', 'Field');
 		$model->setState($model->getName() . '.context', $data['context']);
@@ -128,9 +143,12 @@ final class CreateCustomFieldTool extends AbstractTool
 			return ToolResult::error('com_fields rejected the field: ' . ($result['error'] ?: 'unknown error'));
 		}
 
-		$response = ['ok' => true, 'id' => $result['id'], 'title' => $data['title'], 'name' => $data['name'], 'context' => $data['context']];
+		$response = ['ok' => true, 'id' => $result['id'], 'title' => $this->coreSavedTitle('#__fields', (int) $result['id'], $data['title']), 'name' => $data['name'], 'context' => $data['context']];
 		if (!$result['ok'] && $result['error'] !== '') {
 			$response['post_save_warning'] = $result['error'];
+		}
+		if (!$canState && !isset($arguments['state'])) {
+			$response['published_note'] = 'Saved unpublished: you don\'t have Edit State on ' . $component . ', so Joomla doesn\'t let you publish custom fields.';
 		}
 		return ToolResult::json($response);
 	}

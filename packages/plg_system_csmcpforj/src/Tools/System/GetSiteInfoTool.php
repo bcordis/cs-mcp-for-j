@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\System;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Uri\Uri;
@@ -23,13 +24,15 @@ use Joomla\CMS\User\User;
  */
 final class GetSiteInfoTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'get_site_info'; }
 
 	public function getDescription(): string
 	{
-		return 'Returns site name, base URL, locale, timezone, mailer-from settings, debug/SEF '
-			. 'flags, default editor, and basic counts (articles, users, modules, plugins). '
-			. 'Sensitive credentials are NEVER returned.';
+		return 'Returns site name, base URL, locale, timezone, SEF flag and basic counts (articles, users, '
+			. 'modules, plugins; each for accounts that can open that screen). Super Users also get the '
+			. 'mailer-from settings, debug, default editor and cache. Passwords and keys are NEVER returned.';
 	}
 
 	public function getInputSchema(): array
@@ -52,7 +55,7 @@ final class GetSiteInfoTool extends AbstractTool
 			),
 		];
 
-		return ToolResult::json([
+		$info = [
 			'site_name'    => (string) $config->get('sitename', ''),
 			'base_url'     => rtrim(Uri::root(), '/'),
 			'locale'       => (string) $config->get('language', ''),
@@ -66,7 +69,22 @@ final class GetSiteInfoTool extends AbstractTool
 			'editor'       => (string) $config->get('editor', ''),
 			'cache_enabled' => (bool) $config->get('caching', 0),
 			'counts'       => $counts,
-		]);
+		];
+
+		// Joomla shows these in Global Configuration, which only Super Users can open.
+		if (!$actor->authorise('core.admin')) {
+			$info = array_diff_key($info, array_flip(['mailfrom', 'fromname', 'mailer', 'debug', 'editor', 'cache_enabled']));
+		}
+
+		// Each count is on its own admin screen.
+		$screens        = ['articles' => 'com_content', 'users' => 'com_users', 'modules' => 'com_modules', 'plugins_enabled' => 'com_plugins'];
+		$info['counts'] = array_filter($counts, fn (string $key): bool => $this->coreScreenAllowed($actor, $screens[$key]), ARRAY_FILTER_USE_KEY);
+
+		if ($info['counts'] === []) {
+			unset($info['counts']);
+		}
+
+		return ToolResult::json($info);
 	}
 
 	private function scalar(string $sql): mixed

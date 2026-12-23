@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 /**
@@ -33,6 +34,7 @@ use Joomla\CMS\User\User;
  */
 final class UpdateFieldGroupTool extends AbstractTool
 {
+	use CoreAclTrait;
 	use FieldsArgumentsTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Permissions\AuthorChangeTrait;
 
@@ -81,9 +83,13 @@ final class UpdateFieldGroupTool extends AbstractTool
 
 		$model = $this->getModel('com_fields', 'Group');
 		$existing = $model->getItem($id);
-		if (!$existing || empty($existing->id)) {
-			return ToolResult::error('Field group ' . $id . ' not found.');
-		}
+		$this->requireCoreItem($actor, $existing && !empty($existing->id) ? strtolower(explode('.', (string) $existing->context, 2)[0]) : '', 'field group ' . $id, 'edit');
+
+		// #45: GroupController::allowEdit() (Edit, or Edit Own on a group you
+		// created) on the group's asset; Edit State for state / ordering.
+		$asset = strtolower(explode('.', (string) $existing->context, 2)[0]) . '.fieldgroup.' . $id;
+		$this->requireCoreEditOrOwn($actor, $asset, (int) ($existing->created_by ?? 0), 'edit this field group', explode('.', $asset, 2)[0]);
+		$this->requireCoreStateFields($actor, $asset, array_intersect_key($arguments, array_flip(['state', 'ordering'])), ['state' => (int) $existing->state, 'ordering' => (int) $existing->ordering], 'field group ' . $id);
 
 		// PATCH semantics — start from existing values, overlay supplied fields.
 		$data = [
@@ -112,6 +118,7 @@ final class UpdateFieldGroupTool extends AbstractTool
 		// Bound only when supplied: GroupTable::check() fills `created` only
 		// when empty and never touches created_by on an existing row.
 		if (array_key_exists('created_by', $arguments)) {
+			$this->requireMayNameAuthor($actor, 'created_by');
 			$data['created_by'] = $this->fieldCreatorId($arguments['created_by'], 'created_by');
 			$this->requireCanSetAuthor($actor, (int) $data['created_by'], 'created_by', false);
 		}

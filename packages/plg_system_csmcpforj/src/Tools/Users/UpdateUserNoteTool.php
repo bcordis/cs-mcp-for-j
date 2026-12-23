@@ -40,6 +40,8 @@ final class UpdateUserNoteTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->requireCoreScreen($actor, 'com_users', 'edit user notes');
+
 		// NoteModel saves a note about any user_id, existing or not.
 		if (array_key_exists('user_id', $arguments)) {
 			$userId = (int) $arguments['user_id'];

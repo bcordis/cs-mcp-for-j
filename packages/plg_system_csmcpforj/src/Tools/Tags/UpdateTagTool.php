@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Tags;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Plugin\System\Csmcpforj\Tools\Categories\CategoryTagFieldsTrait;
 use Joomla\CMS\User\User;
 
@@ -43,6 +44,7 @@ use Joomla\CMS\User\User;
 final class UpdateTagTool extends AbstractTool
 {
 	use CategoryTagFieldsTrait;
+	use CoreAclTrait;
 
 	/** Plain columns copied through when present. */
 	private const UPDATABLE = ['title', 'alias', 'description', 'metadesc', 'metakey', 'published', 'language', 'access'];
@@ -92,11 +94,17 @@ final class UpdateTagTool extends AbstractTool
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		$id = $this->requirePositiveInt($arguments, 'id');
-		$model = $this->getModel('com_tags', 'Tag');
-		$existing = $model->getItem($id);
+
+		// #45: Edit on Tags (FormController::allowEdit()), Edit State for published.
+		$this->requireCoreAction($actor, 'core.edit', 'com_tags', 'edit tags');
+
+		$model    = $this->getModel('com_tags', 'Tag');
+		$existing = $id > 1 ? $model->getItem($id) : null;
 		if (!$existing || empty($existing->id)) {
-			return ToolResult::error('Tag ' . $id . ' not found.');
+			return ToolResult::error('Tag ' . $id . ($id === 1 ? ' is Joomla\'s hidden root tag and can\'t be changed.' : ' not found.'));
 		}
+
+		$this->requireCoreStateFields($actor, 'com_tags', array_intersect_key($arguments, array_flip(['published'])), ['published' => (int) $existing->published], 'tag ' . $id);
 
 		$data = ['id' => $id];
 		foreach (self::UPDATABLE as $key) {

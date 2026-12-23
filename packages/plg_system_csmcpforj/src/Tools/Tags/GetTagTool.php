@@ -14,11 +14,13 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Tags;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Cybersalt\Plugin\System\Csmcpforj\Tools\Categories\CategoryTagFieldsTrait;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 use Joomla\CMS\User\User;
 
 final class GetTagTool extends AbstractTool
 {
 	use CategoryTagFieldsTrait;
+	use ReadAccessTrait;
 
 	public function getName(): string { return 'get_tag'; }
 
@@ -51,8 +53,13 @@ final class GetTagTool extends AbstractTool
 			->from($this->db->quoteName('#__tags'))
 			->where($this->db->quoteName('id') . ' = ' . $id);
 		$row = $this->db->setQuery($query)->loadAssoc();
-		if (!$row) {
-			return ToolResult::error('Tag ' . $id . ' not found.');
+		$scope = $this->readScope($actor, 'com_tags');
+		if (!$row || !$this->readTagRow($actor, $row, $scope)) {
+			return ToolResult::error('Tag ' . $id . ' not found, or your account may not see it.');
+		}
+
+		if ($scope === 'site') {
+			$row = self::readWithoutAdminColumns($row);
 		}
 
 		// JSON text in the table; returned as objects, the shape update_tag

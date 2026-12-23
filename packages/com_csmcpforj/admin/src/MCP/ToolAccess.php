@@ -164,7 +164,7 @@ final class ToolAccess
 		return 'Tool "' . $tool->getName() . '" is not in the tool set for your user group ('
 			. implode(', ', $this->groups) . ')'
 			. ($listed ? ': that group may only read with it, not change anything.' : '.')
-			. ' A Super User can change this in Components → MCP for Joomla → Options → Tool access.';
+			. ' A Super User can change this in Components → MCP for J → Options → Tool access.';
 	}
 
 	/**

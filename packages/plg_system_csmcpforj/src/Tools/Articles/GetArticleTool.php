@@ -97,7 +97,8 @@ final class GetArticleTool extends AbstractTool
 
 		// The note and the author's login name are on the admin and edit
 		// screens only, never on the site.
-		if ($this->readScope($actor, 'com_content') === 'site' && !$this->articleEditable($actor, $row)) {
+		$siteView = $this->readScope($actor, 'com_content') === 'site' && !$this->articleEditable($actor, $row);
+		if ($siteView) {
 			$row['note'] = $row['author_username'] = null;
 		}
 
@@ -122,6 +123,9 @@ final class GetArticleTool extends AbstractTool
 		// Tags live in #__contentitem_tag_map, not on the row. Returned so a
 		// change made with update_article's `tags` argument can be checked.
 		$row['tags'] = $this->itemTags('com_content.article', $id);
+		if ($siteView) {
+			$row['tags'] = $this->readVisibleTags($actor, $row['tags']);
+		}
 
 		// Language associations (the Associations tab): tag => article id.
 		$row['associations'] = (object) $this->storedItemAssociations('article', $id);

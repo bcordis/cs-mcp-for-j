@@ -13,10 +13,13 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 final class DeleteFieldGroupTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'delete_field_group'; }
 
 	public function getDescription(): string
@@ -51,8 +54,14 @@ final class DeleteFieldGroupTool extends AbstractTool
 
 		$model = $this->getModel('com_fields', 'Group');
 		$existing = $model->getItem($id);
-		if (!$existing || empty($existing->id)) {
-			return ToolResult::error('Field group ' . $id . ' not found.');
+		$this->requireCoreItem($actor, $existing && !empty($existing->id) ? strtolower(explode('.', (string) $existing->context, 2)[0]) : '', 'field group ' . $id, 'delete');
+
+		// #45: Delete on the group's asset (GroupModel::canDelete()), and Edit
+		// State too when it has to be trashed first.
+		$asset = strtolower(explode('.', (string) $existing->context, 2)[0]) . '.fieldgroup.' . $id;
+		$this->requireCoreAction($actor, 'core.delete', $asset, 'delete this field group');
+		if ((int) $existing->state !== -2) {
+			$this->requireCoreAction($actor, 'core.edit.state', $asset, 'trash this field group (Joomla deletes only trashed groups)');
 		}
 
 		// com_fields' GroupModel inherits AdminModel::canDelete() which refuses
@@ -64,14 +73,11 @@ final class DeleteFieldGroupTool extends AbstractTool
 			if (!$model->publish($trashIds, -2)) {
 				return ToolResult::error('com_fields refused to trash the field group before hard-delete: ' . ($model->getError() ?: 'unknown error from publish'));
 			}
+			$this->requireAllTrashed('#__fields_groups', 'state', [$id], 'com_fields');
 		}
 
-		// GroupModel::delete() takes ids by reference and returns bool.
-		$ids = [$id];
-		if (!$model->delete($ids)) {
-			return ToolResult::error('com_fields rejected the field group delete: ' . ($model->getError() ?: 'unknown error (model returned false without setting an error message)'));
-		}
+		$warning = $this->coreDeleteForGood($actor, $model, '#__fields_groups', 'state', [$id], 'com_fields');
 
-		return ToolResult::json(['ok' => true, 'id' => $id, 'deleted' => true]);
+		return ToolResult::json(['ok' => true, 'id' => $id, 'deleted' => true] + $warning);
 	}
 }

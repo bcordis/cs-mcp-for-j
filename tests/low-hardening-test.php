@@ -352,9 +352,9 @@ foreach ($langs as $ini) {
 // set_custom_field_value: unpublished fields and hidden field groups, as the edit screen.
 $s = src($tools . 'Fields/SetFieldValueTool.php');
 check(str_contains($s, "\$this->db->quoteName(['g.state', 'g.access'], ['group_state', 'group_access'])"), 'field value: loads the group state + access');
-check(str_contains($s, "(int) \$field['state'] !== 1"), 'field value: unpublished field refused');
-check(str_contains($s, "(int) \$field['group_state'] !== 1 || !in_array((int) \$field['group_access'], \$levels, true)"), 'field value: hidden group refused');
-check(before($s, "\$field['group_state'] !== 1", '$this->requireCanEditFieldItem('), 'field value: checked before the item');
+check(str_contains($s, "(int) \$field['state'] === 1"), 'field value: unpublished field refused');
+check(str_contains($s, "(int) \$field['group_state'] === 1 && in_array((int) \$field['group_access'], \$levels, true)"), 'field value: hidden group refused');
+check(before($s, '!$this->fieldOpenTo($actor, $field)', '$this->requireCanEditFieldItem('), 'field value: checked before the item');
 
 // Read rule: a legacy 0000-00-00 Finish Publishing date is open in lists as in single reads.
 $s = src($tools . 'ReadAccessTrait.php');
@@ -371,7 +371,7 @@ check(array_intersect(['core.admin', 'core.manage', 'core.login.admin'], $pg::AD
 $s = src($tools . 'ReadAccessTrait.php');
 check(str_contains($s, 'private function contactIdReadable(User $actor, int $id): bool'), 'contactIdReadable exists');
 $c = substr($s, (int) strpos($s, 'private function contactIdReadable('), 2400);
-foreach (["readScope(\$actor, 'com_contact')", "'com_contact.contact.'", "(int) \$row['published'] === 1", 'readInPublishWindow(', "readLevelAllowed(\$actor, \$row['category_access'])"] as $needle) {
+foreach (["readScope(\$actor, 'com_contact')", "'com_contact.category.'", "(int) \$row['published'] === 1", 'readInPublishWindow(', "readLevelAllowed(\$actor, \$row['category_access'])"] as $needle) {
 	check(str_contains($c, $needle), "contactIdReadable uses $needle");
 }
 check(str_contains(src($tools . 'Fields/GetFieldValuesTool.php'), '!$this->contactIdReadable($actor, $itemId)'), 'get_custom_field_values checks contacts');

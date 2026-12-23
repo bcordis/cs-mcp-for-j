@@ -71,14 +71,15 @@ final class DeleteAssociationsTool extends AbstractTool
 			return ToolResult::json(['ok' => true, 'type' => $type, 'orphan_rows_removed' => $this->asDeleteOrphans($type)]);
 		}
 
+		$this->asRequireScreen($actor, $type, $extension);
+
 		$items    = $this->asItems($type, $extension, $ids);
 		$problems = [];
 
 		foreach ($ids as $id) {
-			if (!isset($items[$id])) {
-				$problems[] = 'no ' . $type . ' with id ' . $id;
-			} elseif (!$this->asCanEdit($actor, $type, $items[$id], $extension)) {
-				$problems[] = 'you may not edit ' . $type . ' ' . $id;
+			// One answer for a missing item and one you may not edit.
+			if (!isset($items[$id]) || !$this->asCanEdit($actor, $type, $items[$id], $extension)) {
+				$problems[] = 'there is no ' . $type . ' ' . $id . ' that you may edit';
 			}
 		}
 

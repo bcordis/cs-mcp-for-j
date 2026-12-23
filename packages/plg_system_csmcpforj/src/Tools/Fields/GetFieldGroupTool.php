@@ -13,10 +13,13 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 use Joomla\CMS\User\User;
 
 final class GetFieldGroupTool extends AbstractTool
 {
+	use ReadAccessTrait;
+
 	public function getName(): string { return 'get_field_group'; }
 
 	public function getDescription(): string
@@ -45,8 +48,13 @@ final class GetFieldGroupTool extends AbstractTool
 			->from($this->db->quoteName('#__fields_groups'))
 			->where($this->db->quoteName('id') . ' = ' . $id);
 		$row = $this->db->setQuery($query)->loadAssoc();
-		if (!$row) {
-			return ToolResult::error('Field group ' . $id . ' not found.');
+		if (!$row || !$this->readFieldRow($actor, $row)) {
+			return ToolResult::error('Field group ' . $id . ' not found, or your account may not see it.');
+		}
+		if ($this->readScope($actor, self::readContextComponent($row)) === 'site') {
+			$row = self::readWithoutAdminColumns($row, ['note', 'params']);
+
+			return ToolResult::json($row);
 		}
 		$row['params'] = $row['params'] ? json_decode((string) $row['params'], true) : null;
 		return ToolResult::json($row);

@@ -37,6 +37,8 @@ final class CreateUserNoteTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->requireCoreScreen($actor, 'com_users', 'add user notes');
+
 		// NoteModel saves a note about any user_id, existing or not.
 		$userId = (int) ($arguments['user_id'] ?? 0);
 		$db     = $this->db;

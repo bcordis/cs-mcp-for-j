@@ -184,6 +184,16 @@ trait TemplateFilePathTrait
 			return;
 		}
 
+		// #45: the same Templates rights as editing a style (Access
+		// Administration Interface + Edit on Templates). Without them MCP
+		// Write alone let any account change a site template's CSS.
+		if (!$actor->authorise('core.manage', 'com_templates') || !$actor->authorise('core.edit', 'com_templates')) {
+			throw new \InvalidArgumentException(
+				'Permission denied: changing a template\'s files needs Joomla\'s Access Administration Interface and '
+				. 'Edit permissions on Templates (Joomla itself lets only Super Users edit template files).'
+			);
+		}
+
 		if ($clientId === 1) {
 			throw new \InvalidArgumentException(
 				'Only a Super User can change an administrator template\'s files: they run in every admin session. '
@@ -197,6 +207,14 @@ trait TemplateFilePathTrait
 				'Only a Super User can write .' . $ext . ' files in a template: they can run as script on the site. '
 				. 'Styles (.css, .scss, .less), images and fonts can be written with MCP for J\'s Write permission.'
 			);
+		}
+	}
+
+	/** Reading or listing a template's files: whoever may open the Templates screen (#45). */
+	private function assertMayRead(User $actor): void
+	{
+		if (!$actor->authorise('core.manage', 'com_templates')) {
+			throw new \InvalidArgumentException('Permission denied: seeing a template\'s files needs Joomla\'s Access Administration Interface permission on Templates.');
 		}
 	}
 

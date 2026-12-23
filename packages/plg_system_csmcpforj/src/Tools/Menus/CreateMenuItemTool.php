@@ -28,6 +28,7 @@ use Joomla\CMS\User\User;
  */
 final class CreateMenuItemTool extends AbstractTool
 {
+	use MenuAclTrait;
 	use MenuItemFieldsTrait;
 
 	public function getName(): string { return 'create_menu_item'; }
@@ -92,10 +93,22 @@ final class CreateMenuItemTool extends AbstractTool
 		$language = trim((string) ($arguments['language'] ?? '')) ?: '*';
 		$parentId = isset($arguments['parent_id']) ? (int) $arguments['parent_id'] : 1;
 
-		$clientId = $this->menuTypeClientId($menutype);
-		if ($clientId === null) {
-			return ToolResult::error('There is no menu "' . $menutype . '". Use list_menus for the menutype values.');
+		// #45: Joomla's ItemController::allowAdd() / ItemModel::getForm(). The
+		// screen first, so nobody else learns which menus exist.
+		$this->requireCoreScreen($actor, 'com_menus', 'add menu items');
+
+		$menu = $this->menuRow($menutype);
+		if ($menu === null) {
+			return ToolResult::error('There is no menu "' . $menutype . '" that items can be added to. Use list_menus for the menutype values.');
 		}
+		$menutype = $menu['menutype'];
+		$clientId = $menu['client_id'];
+
+		$this->requireMenuAction($actor, 'core.create', $menutype, 'add menu items');
+		$menuAsset = $this->menuAclAsset($menutype);
+		$this->requireCoreStateFields($actor, $menuAsset, array_intersect_key($arguments, array_flip(['published', 'publish_up', 'publish_down'])), ['published' => 0], 'a menu item');
+		$canState = $actor->authorise('core.edit.state', $menuAsset);
+		$this->requireMenuParent($parentId, $menutype, $clientId);
 
 		$alias = $this->effectiveMenuAlias((string) ($arguments['alias'] ?? ''), $title, $language);
 
@@ -168,7 +181,8 @@ final class CreateMenuItemTool extends AbstractTool
 			'note'              => (string) ($arguments['note'] ?? ''),
 			'link'              => $link,
 			'type'              => $type,
-			'published'         => isset($arguments['published']) ? (int) $arguments['published'] : 1,
+			// Without Edit State Joomla saves a new item unpublished.
+			'published'         => isset($arguments['published']) ? (int) $arguments['published'] : ($canState ? 1 : 0),
 			'parent_id'         => $parentId,
 			'level'             => 1,
 			'component_id'      => $component_id,
@@ -180,6 +194,13 @@ final class CreateMenuItemTool extends AbstractTool
 			'params'            => $params === [] ? '{}' : $params,
 			'client_id'         => $clientId,
 		];
+
+		$this->requireHomeFlag($arguments);
+
+		if ($data['home'] === 1 && $data['published'] !== 1) {
+			return ToolResult::error('Nothing was saved. A home page has to be published: with an unpublished one, visitors get a 404 on the front page. '
+				. ($canState ? 'Set published to 1 as well.' : 'You don\'t have Edit State on this menu, so this item would be saved unpublished.'));
+		}
 
 		foreach (['publish_up', 'publish_down'] as $dateKey) {
 			$date = $this->normalisePublishDate($arguments, $dateKey);
@@ -199,6 +220,7 @@ final class CreateMenuItemTool extends AbstractTool
 				return ToolResult::error('A menu item set to "All" languages cannot have associations. Pass a specific language.');
 			}
 
+			$this->requireMenuAssociations($actor, $associations, 0);
 			$data['associations'] = $associations;
 		}
 
@@ -221,7 +243,10 @@ final class CreateMenuItemTool extends AbstractTool
 			return ToolResult::error('com_menus rejected the menu item: ' . ($result['error'] ?: 'unknown error'));
 		}
 
-		$response = ['ok' => true, 'id' => $result['id'], 'title' => $title, 'alias' => $alias, 'menutype' => $menutype];
+		$response = ['ok' => true, 'id' => $result['id'], 'title' => $this->coreSavedTitle('#__menu', (int) $result['id'], $title), 'alias' => $alias, 'menutype' => $menutype, 'published' => $data['published']];
+		if (!$canState && !isset($arguments['published'])) {
+			$response['published_note'] = 'Saved unpublished: you don\'t have Edit State on this menu, so Joomla doesn\'t let you publish items in it.';
+		}
 		if ($params !== []) {
 			$response['params_keys'] = array_keys($params);
 		}

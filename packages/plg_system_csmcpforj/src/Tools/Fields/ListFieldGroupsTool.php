@@ -13,10 +13,13 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 use Joomla\CMS\User\User;
 
 final class ListFieldGroupsTool extends AbstractTool
 {
+	use ReadAccessTrait;
+
 	public function getName(): string { return 'list_field_groups'; }
 
 	public function getDescription(): string
@@ -26,7 +29,7 @@ final class ListFieldGroupsTool extends AbstractTool
 			. 'Returns id, title, context, state, access, ordering, language, description. Groups '
 			. 'are the tabs that custom fields appear under in the article (or other context) '
 			. 'editor — assign a field to a group via update_custom_field(group_id=...) to make '
-			. 'it appear under that tab.';
+			. 'it appear under that tab. Shows the groups Joomla would show your account.';
 	}
 
 	public function getInputSchema(): array
@@ -58,6 +61,9 @@ final class ListFieldGroupsTool extends AbstractTool
 		}
 
 		$rows = $this->db->setQuery($query)->loadAssocList() ?: [];
+		// Only what Joomla would show this account; the note is for the admin screens.
+		$rows = array_values(array_filter($rows, fn (array $row): bool => $this->readFieldRow($actor, $row)));
+		$rows = array_map(fn (array $row): array => $this->readScope($actor, self::readContextComponent($row)) === 'site' ? self::readWithoutAdminColumns($row) : $row, $rows);
 		return ToolResult::json(['count' => count($rows), 'groups' => $rows]);
 	}
 }

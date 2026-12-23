@@ -96,6 +96,6 @@ final class DeleteWorkflowTool extends AbstractTool
 
 		$this->wfRequest((string) $ext);
 
-		return ToolResult::json(['ok' => true, 'type' => $type, 'deleted' => $this->wfDelete($cfg['model'], $ids)]);
+		return ToolResult::json(['ok' => true, 'type' => $type] + $this->wfDelete($actor, $cfg['model'], $cfg['table'], $ids));
 	}
 }

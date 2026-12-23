@@ -71,18 +71,26 @@ final class DeleteRedirectTool extends AbstractTool
 
 		$permanent = !empty($arguments['permanent']);
 
-		$this->requireCoreAction($actor, 'core.edit.state', 'com_redirect', 'trash redirects');
+		$this->requireCoreAction($actor, $permanent ? 'core.delete' : 'core.edit.state', 'com_redirect', $permanent ? 'delete redirects' : 'trash redirects');
 
-		if ($permanent) {
-			$this->requireCoreAction($actor, 'core.delete', 'com_redirect', 'delete redirects');
-		}
-
-		$found = [];
+		$found   = [];
+		$toTrash = [];
 
 		foreach ($ids as $id) {
-			if ($this->redirectRow($id) !== null) {
+			$row = $this->redirectRow($id);
+
+			if ($row !== null) {
 				$found[] = $id;
+
+				if (!$permanent || (int) ((array) $row)['published'] !== -2) {
+					$toTrash[] = $id;
+				}
 			}
+		}
+
+		// Joomla asks only for Delete on what is already in the trash.
+		if ($toTrash !== []) {
+			$this->requireCoreAction($actor, 'core.edit.state', 'com_redirect', 'trash redirects');
 		}
 
 		$missing = array_values(array_diff($ids, $found));
@@ -92,24 +100,22 @@ final class DeleteRedirectTool extends AbstractTool
 		}
 
 		$model = $this->getModel('com_redirect', 'Link');
-		$pks   = $found;
+		$pks   = $toTrash;
 
-		if (!$model->publish($pks, -2)) {
+		if ($pks !== [] && !$model->publish($pks, -2)) {
 			return ToolResult::error('Nothing was deleted. com_redirect refused to trash them: ' . strip_tags((string) $model->getError()));
 		}
 
 		if (!$permanent) {
-			return ToolResult::json(['ok' => true, 'trashed' => $found, 'permanent' => false]
+			return ToolResult::json(self::coreTrashResult($found, $pks)
 				+ ($missing === [] ? [] : ['not_found' => $missing]));
 		}
 
-		$pks = $found;
+		$this->requireAllTrashed('#__redirect_links', 'published', $found, 'com_redirect');
 
-		if (!$model->delete($pks)) {
-			return ToolResult::error('They were trashed, but com_redirect refused the permanent delete: ' . strip_tags((string) $model->getError()));
-		}
+		$warning = $this->coreDeleteForGood($actor, $model, '#__redirect_links', 'published', $found, 'com_redirect');
 
 		return ToolResult::json(['ok' => true, 'deleted' => $found, 'permanent' => true]
-			+ ($missing === [] ? [] : ['not_found' => $missing]));
+			+ ($missing === [] ? [] : ['not_found' => $missing]) + $warning);
 	}
 }

@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Permissions;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Access\Access;
 use Joomla\CMS\User\User;
@@ -32,6 +33,8 @@ use Joomla\CMS\User\User;
  */
 final class ListComponentPermissionsTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	private const COMMON_ACTIONS = [
 		'core.admin', 'core.manage', 'core.options',
 		'core.create', 'core.delete', 'core.edit', 'core.edit.state', 'core.edit.own',
@@ -67,6 +70,9 @@ final class ListComponentPermissionsTool extends AbstractTool
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		$component = $this->requireSafeAssetName($this->requireString($arguments, 'component'));
+
+		// The Permissions tab in the component's Options.
+		$this->requireCoreAction($actor, 'core.admin', $component, 'read the permissions of ' . $component);
 
 		$asset = $this->loadAsset($component);
 		if ($asset === null) {

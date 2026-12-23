@@ -12,7 +12,6 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Articles;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
-use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\RequiresTrashFirstTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\User\User;
@@ -26,6 +25,7 @@ use Joomla\CMS\User\User;
 final class DeleteArticleTool extends AbstractTool
 {
 	use ArticleAclTrait;
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 	use RequiresTrashFirstTrait;
 
 	public function getName(): string { return 'delete_article'; }
@@ -73,14 +73,7 @@ final class DeleteArticleTool extends AbstractTool
 
 		// Joomla's permissions, checked up front so the answer names them: the
 		// model checks them too, but drops a refused id quietly (2.14.0).
-		foreach ($ids as $id) {
-			if ($permanent) {
-				$this->requireArticleDelete($actor, $id);
-			} elseif (!$this->canEditArticleState($actor, $id, 0)) {
-				throw new McpException(-32002, 'Nothing was trashed. Moving article ' . $id . ' to the trash needs Joomla\'s '
-					. 'Edit State permission on it, which you do not have.');
-			}
-		}
+		$this->requireArticlesRemovable($actor, $ids, $permanent);
 
 		if ($permanent) {
 			// Belt-and-braces: even though com_content's Article model already
@@ -89,11 +82,8 @@ final class DeleteArticleTool extends AbstractTool
 			// "trash first" signal instead of Joomla's generic delete error.
 			$this->assertAlreadyTrashed($ids, '#__content', 'state', 'article');
 
-			$idsCopy = $ids;
-			if (!$model->delete($idsCopy)) {
-				return ToolResult::error('Permanent delete rejected: ' . $model->getError());
-			}
-			return ToolResult::json(['ok' => true, 'deleted' => $ids, 'permanent' => true]);
+			$warning = $this->coreDeleteForGood($actor, $model, '#__content', 'state', $ids, 'com_content');
+			return ToolResult::json(['ok' => true, 'deleted' => $ids, 'permanent' => true] + $warning);
 		}
 
 		// Soft delete = move to trash
@@ -101,6 +91,6 @@ final class DeleteArticleTool extends AbstractTool
 		if (!$model->publish($idsCopy, -2)) {
 			return ToolResult::error('Trash rejected: ' . $model->getError());
 		}
-		return ToolResult::json(['ok' => true, 'trashed' => $ids, 'permanent' => false]);
+		return ToolResult::json(self::coreTrashResult($ids, $idsCopy));
 	}
 }

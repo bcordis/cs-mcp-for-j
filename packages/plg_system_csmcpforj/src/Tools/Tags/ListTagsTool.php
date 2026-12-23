@@ -13,15 +13,19 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Tags;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 use Joomla\CMS\User\User;
 
 final class ListTagsTool extends AbstractTool
 {
+	use ReadAccessTrait;
+
 	public function getName(): string { return 'list_tags'; }
 
 	public function getDescription(): string
 	{
-		return 'List Joomla tags. Optional substring search; optional published filter.';
+		return 'List Joomla tags. Optional substring search; optional published filter. '
+			. 'Shows the tags Joomla would show your account: unpublished ones need access to the Tags screen.';
 	}
 
 	public function getInputSchema(): array
@@ -53,6 +57,15 @@ final class ListTagsTool extends AbstractTool
 		}
 		if (isset($arguments['published'])) {
 			$query->where($this->db->quoteName('published') . ' = ' . (int) $arguments['published']);
+		}
+
+		// Only what Joomla would show this account (the same rule as readTagRow()).
+		$scope = $this->readScope($actor, 'com_tags');
+		if ($scope !== 'all') {
+			$query->where($this->db->quoteName('access') . ' IN (' . implode(',', self::readViewLevels($actor)) . ')');
+		}
+		if ($scope === 'site') {
+			$query->where($this->db->quoteName('published') . ' = 1');
 		}
 
 		$limit = isset($arguments['limit']) ? max(1, min(500, (int) $arguments['limit'])) : 100;

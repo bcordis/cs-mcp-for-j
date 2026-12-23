@@ -58,12 +58,8 @@ final class DeletePrivateMessagesTool extends AbstractTool
 			return ToolResult::error('Nothing was deleted. com_messages refused to trash them: ' . strip_tags((string) $model->getError()));
 		}
 
-		$pks = $own;
+		$warning = $this->coreDeleteForGood($actor, $model, '#__messages', 'state', $own, 'com_messages', 'message_id');
 
-		if (!$model->delete($pks)) {
-			return ToolResult::error('They were trashed, but com_messages refused the delete: ' . strip_tags((string) $model->getError()));
-		}
-
-		return ToolResult::json(['ok' => true, 'deleted' => $own] + ($notYours === [] ? [] : ['not_in_your_inbox' => $notYours]));
+		return ToolResult::json(['ok' => true, 'deleted' => $own] + ($notYours === [] ? [] : ['not_in_your_inbox' => $notYours]) + $warning);
 	}
 }

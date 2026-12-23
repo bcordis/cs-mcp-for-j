@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Tags;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Plugin\System\Csmcpforj\Tools\Categories\CategoryTagFieldsTrait;
 use Joomla\CMS\Filter\OutputFilter;
 use Joomla\CMS\User\User;
@@ -20,6 +21,7 @@ use Joomla\CMS\User\User;
 final class CreateTagTool extends AbstractTool
 {
 	use CategoryTagFieldsTrait;
+	use CoreAclTrait;
 
 	public function getName(): string { return 'create_tag'; }
 
@@ -70,6 +72,11 @@ final class CreateTagTool extends AbstractTool
 		}
 
 		$parentId = isset($arguments['parent_id']) ? (int) $arguments['parent_id'] : 1;
+		// #45: TagController::allowAdd() (Create on Tags); TagModel::getForm()
+		// drops published without Edit State.
+		$this->requireCoreAction($actor, 'core.create', 'com_tags', 'add tags');
+		$this->requireCoreStateFields($actor, 'com_tags', array_intersect_key($arguments, array_flip(['published'])), ['published' => 0], 'a new tag');
+		$canState = $actor->authorise('core.edit.state', 'com_tags');
 		$this->ctCheckParent('#__tags', $parentId, 0, null);
 
 		$data = [
@@ -80,7 +87,7 @@ final class CreateTagTool extends AbstractTool
 			'description' => (string) ($arguments['description'] ?? ''),
 			'metadesc'    => (string) ($arguments['metadesc'] ?? ''),
 			'metakey'     => (string) ($arguments['metakey'] ?? ''),
-			'published'   => isset($arguments['published']) ? (int) $arguments['published'] : 1,
+			'published'   => isset($arguments['published']) ? (int) $arguments['published'] : ($canState ? 1 : 0),
 			'language'    => (string) ($arguments['language'] ?? '*'),
 			'access'      => isset($arguments['access']) ? (int) $arguments['access'] : 1,
 			'params'      => $this->ctMergeJson('{}', array_key_exists('params', $arguments) ? $this->ctJsonArg($arguments['params'], 'tag_params', 'params') : []),
@@ -112,9 +119,12 @@ final class CreateTagTool extends AbstractTool
 			return ToolResult::error('com_tags rejected the tag: ' . ($result['error'] ?: 'unknown error'));
 		}
 
-		$response = ['ok' => true, 'id' => $result['id'], 'title' => $title, 'alias' => $alias];
+		$response = ['ok' => true, 'id' => $result['id'], 'title' => $this->coreSavedTitle('#__tags', (int) $result['id'], $title), 'alias' => $alias];
 		if (!$result['ok'] && $result['error'] !== '') {
 			$response['post_save_warning'] = $result['error'];
+		}
+		if (!$canState && !isset($arguments['published'])) {
+			$response['published_note'] = 'Saved unpublished: you don\'t have Edit State on Tags, so Joomla doesn\'t let you publish tags.';
 		}
 		return ToolResult::json($response);
 	}

@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\System;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\User\User;
 
@@ -23,6 +24,8 @@ use Joomla\CMS\User\User;
  */
 final class CheckForUpdatesTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'check_for_updates'; }
 
 	public function getDescription(): string
@@ -41,6 +44,8 @@ final class CheckForUpdatesTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->requireCoreScreen($actor, 'com_installer', 'list extension updates');
+
 		$query = $this->db->getQuery(true)
 			->select($this->db->quoteName(['extension_id', 'name', 'element', 'type', 'folder', 'client_id', 'version', 'description', 'infourl']))
 			->from($this->db->quoteName('#__updates'))

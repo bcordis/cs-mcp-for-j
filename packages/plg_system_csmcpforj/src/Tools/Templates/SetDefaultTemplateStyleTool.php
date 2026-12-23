@@ -29,6 +29,9 @@ use Joomla\CMS\User\User;
  *     refuses it (COM_TEMPLATES_ERROR_SAVE_DISABLED_TEMPLATE): making it the
  *     default would leave the site rendering a disabled template.
  *
+ *   - Permissions (#45): Edit State on Templates, as StyleModel::setHome()
+ *     asks, plus the Templates screen's Access Administration Interface.
+ *
  * For a per-language default use update_template_style's `home`.
  */
 final class SetDefaultTemplateStyleTool extends AbstractTool

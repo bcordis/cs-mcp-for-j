@@ -509,11 +509,12 @@ trait CategoryTagFieldsTrait
 		)->loadAssoc();
 
 		if (!$parent) {
-			throw new McpException(-32602, 'parent_id ' . $parentId . ' does not exist.');
+			throw new McpException(-32602, 'parent_id ' . $parentId . ' is not a ' . ($extension !== null ? $extension . ' category' : 'tag') . ' (use 1 for the top level).');
 		}
 
+		// The same answer for another component's category as for a missing one.
 		if ($extension !== null && (string) $parent['extension'] !== $extension) {
-			throw new McpException(-32602, 'parent_id ' . $parentId . ' is a ' . $parent['extension'] . ' category; the parent must be a ' . $extension . ' category (or 1, the root).');
+			throw new McpException(-32602, 'parent_id ' . $parentId . ' is not a ' . $extension . ' category (use 1 for the top level).');
 		}
 
 		if ($itemId > 0) {

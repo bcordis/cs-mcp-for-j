@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\AdminMenu;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\User\User;
 
@@ -32,6 +33,8 @@ use Joomla\CMS\User\User;
  */
 final class GetAdminMenuPresetTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	use AdminMenuPresetPathTrait;
 
 	public function getName(): string { return 'get_admin_menu_preset'; }
@@ -71,6 +74,8 @@ final class GetAdminMenuPresetTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->requireCoreScreen($actor, 'com_menus', 'read administrator menu presets');
+
 		$component = $this->requireString($arguments, 'component');
 		$name      = $this->requireString($arguments, 'name');
 

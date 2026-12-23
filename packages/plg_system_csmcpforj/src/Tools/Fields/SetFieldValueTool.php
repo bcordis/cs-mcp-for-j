@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\Contacts\ContactEditTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Cybersalt\Plugin\System\Csmcpforj\Tools\Articles\ArticleAclTrait;
@@ -46,6 +47,8 @@ use Joomla\Database\ParameterType;
  */
 final class SetFieldValueTool extends AbstractTool
 {
+	use ContactEditTrait;
+
 	use ArticleAclTrait;
 	use UsersAclTrait;
 	use FieldValueSafetyTrait;
@@ -105,41 +108,15 @@ final class SetFieldValueTool extends AbstractTool
 				->join('LEFT', $this->db->quoteName('#__fields_groups', 'g') . ' ON ' . $this->db->quoteName('g.id') . ' = ' . $this->db->quoteName('f.group_id'))
 				->where($this->db->quoteName('f.id') . ' = ' . $fieldId)
 		)->loadAssoc();
-		if (!$field) {
+		if (!$field && $actor->authorise('core.admin')) {
 			return ToolResult::error('Custom field ' . $fieldId . ' not found.');
 		}
 
-		// Joomla's per-field "Edit Custom Field Value" permission, as
-		// FieldsHelper::canEditFieldValue() checks it on the edit screen. Until
-		// 2.10.0 this tool skipped it, so a field locked to some groups could
-		// still be filled in through MCP.
-		$component = explode('.', (string) $field['context'])[0];
-		if (!$actor->authorise('core.edit.value', $component . '.field.' . $fieldId)) {
-			return ToolResult::error(
-				'Permission denied: custom field ' . $fieldId . ' is locked by its "Edit Custom Field Value" permission, '
-				. 'and your account is not allowed to change its value. This is the same rule as in the Joomla admin.'
-			);
-		}
-
-		// The edit screen only shows fields whose Access level the user can
-		// view (FieldsModel); Super Users see them all.
-		if (!$actor->authorise('core.admin') && !in_array((int) $field['access'], array_map('intval', $actor->getAuthorisedViewLevels()), true)) {
-			return ToolResult::error('Permission denied: custom field ' . $fieldId . ' has an Access level your account cannot view, '
-				. 'so it is not on the edit screen for you. This is the same rule as in the Joomla admin.');
-		}
-
-		// The edit screen also leaves out unpublished fields, and fields in a
-		// field group that is unpublished or in an Access level the user can't
-		// view (FieldsModel's filters); Super Users are not limited here.
-		if (!$actor->authorise('core.admin')) {
-			$levels = array_map('intval', $actor->getAuthorisedViewLevels());
-			$inGroup = (int) $field['group_id'] > 0 && $field['group_state'] !== null;
-
-			if ((int) $field['state'] !== 1
-				|| ($inGroup && ((int) $field['group_state'] !== 1 || !in_array((int) $field['group_access'], $levels, true)))) {
-				return ToolResult::error('Permission denied: custom field ' . $fieldId . ' is unpublished, or its field group is unpublished '
-					. 'or has an Access level your account cannot view, so it is not on the edit screen for you. This is the same rule as in the Joomla admin.');
-			}
+		// One answer for all of these, so it doesn't tell which ids exist.
+		if (!$field || !$this->fieldOpenTo($actor, $field)) {
+			return ToolResult::error('Permission denied: there is no custom field ' . $fieldId . ' whose value you may change. Check the id. '
+				. 'As on the edit screen in Joomla, the field and its group have to be published and in an Access level you can view, '
+				. 'and the field\'s "Edit Custom Field Value" permission has to allow you.');
 		}
 
 		// The item must exist and the caller must be allowed to edit it.
@@ -246,6 +223,36 @@ final class SetFieldValueTool extends AbstractTool
 	}
 
 	/**
+	 * Whether the edit screen offers the caller the field at all.
+	 *
+	 * @param array<string, mixed> $field
+	 */
+	private function fieldOpenTo(User $actor, array $field): bool
+	{
+		// Joomla's per-field "Edit Custom Field Value" permission, as
+		// FieldsHelper::canEditFieldValue() checks it on the edit screen. Until
+		// 2.10.0 this tool skipped it, so a field locked to some groups could
+		// still be filled in through MCP.
+		$component = explode('.', (string) $field['context'])[0];
+		if (!$actor->authorise('core.edit.value', $component . '.field.' . (int) $field['id'])) {
+			return false;
+		}
+
+		if ($actor->authorise('core.admin')) {
+			return true;
+		}
+
+		// The edit screen only shows published fields in an Access level the
+		// user can view, and leaves out those in a field group that is
+		// unpublished or in another level (FieldsModel's filters).
+		$levels  = array_map('intval', $actor->getAuthorisedViewLevels());
+		$inGroup = (int) $field['group_id'] > 0 && $field['group_state'] !== null;
+
+		return in_array((int) $field['access'], $levels, true) && (int) $field['state'] === 1
+			&& (!$inGroup || ((int) $field['group_state'] === 1 && in_array((int) $field['group_access'], $levels, true)));
+	}
+
+	/**
 	 * Whether the item's edit screen has the field: not one that is only for
 	 * subforms, for the item's language, and for its category (FieldsModel).
 	 *
@@ -297,7 +304,7 @@ final class SetFieldValueTool extends AbstractTool
 				->where($db->quoteName('id') . ' = :id')->bind(':id', $itemId, ParameterType::INTEGER))->loadObject();
 
 			if (!$article) {
-				throw new McpException(-32602, 'Article ' . $itemId . ' not found.');
+				$this->refuseArticleEdit($actor, $itemId);
 			}
 
 			$this->requireArticleEdit($actor, $article);
@@ -312,6 +319,9 @@ final class SetFieldValueTool extends AbstractTool
 				->where($db->quoteName('id') . ' = :id')->bind(':id', $itemId, ParameterType::INTEGER))->loadResult();
 
 			if (!$exists) {
+				// The same refusal as for a user that is there, for anyone who can't open the Users screen.
+				$this->requireUsersRight($actor, 'core.edit', 'setting a custom field on another user');
+
 				throw new McpException(-32602, 'User ' . $itemId . ' not found.');
 			}
 
@@ -321,24 +331,9 @@ final class SetFieldValueTool extends AbstractTool
 		}
 
 		if ($context === 'com_contact.contact') {
-			$contact = $db->setQuery($db->getQuery(true)
-				->select($db->quoteName(['id', 'created_by']))
-				->from($db->quoteName('#__contact_details'))
-				->where($db->quoteName('id') . ' = :id')->bind(':id', $itemId, ParameterType::INTEGER))->loadObject();
+			$this->requireContactEdit($actor, $itemId);
 
-			if (!$contact) {
-				throw new McpException(-32602, 'Contact ' . $itemId . ' not found.');
-			}
-
-			$asset = 'com_contact.contact.' . $itemId;
-
-			if ($actor->authorise('core.edit', $asset)
-				|| ($actor->authorise('core.edit.own', $asset) && (int) $contact->created_by === (int) $actor->id)) {
-				return;
-			}
-
-			throw new McpException(-32002, 'Permission denied: you may not edit contact ' . $itemId
-				. '. That needs Joomla\'s Edit permission, or Edit Own on a contact you created.');
+			return;
 		}
 
 		if (preg_match('/^(com_[a-z0-9_]+)\.categories$/', $context, $m)) {
@@ -348,7 +343,7 @@ final class SetFieldValueTool extends AbstractTool
 				->where($db->quoteName('id') . ' = :id')->bind(':id', $itemId, ParameterType::INTEGER)
 				->where($db->quoteName('extension') . ' = :ext')->bind(':ext', $m[1]))->loadObject();
 
-			if (!$category) {
+			if (!$category && $actor->authorise('core.admin')) {
 				throw new McpException(-32602, 'Category ' . $itemId . ' not found in ' . $m[1] . '.');
 			}
 
@@ -356,14 +351,14 @@ final class SetFieldValueTool extends AbstractTool
 			// Administration Interface on the component first.
 			$asset = $m[1] . '.category.' . $itemId;
 
-			if ($actor->authorise('core.manage', $m[1])
+			if ($category && $actor->authorise('core.manage', $m[1])
 				&& ($actor->authorise('core.edit', $asset)
 					|| ($actor->authorise('core.edit.own', $asset) && (int) $category->created_user_id === (int) $actor->id))) {
 				return;
 			}
 
-			throw new McpException(-32002, 'Permission denied: you may not edit category ' . $itemId
-				. '. That needs Joomla\'s Access Administration Interface permission on ' . $m[1]
+			throw new McpException(-32002, 'Permission denied: there is no category ' . $itemId . ' in ' . $m[1]
+				. ' that you may edit. Check the id; it needs Joomla\'s Access Administration Interface permission on ' . $m[1]
 				. ' and Edit (or Edit Own on a category you created) on the category.');
 		}
 

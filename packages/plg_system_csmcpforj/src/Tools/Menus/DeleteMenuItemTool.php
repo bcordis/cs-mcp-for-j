@@ -17,6 +17,8 @@ use Joomla\CMS\User\User;
 
 final class DeleteMenuItemTool extends AbstractTool
 {
+	use MenuAclTrait;
+
 	public function getName(): string { return 'delete_menu_item'; }
 
 	public function getDescription(): string { return 'Trash or permanently delete menu item(s). Default: trash.'; }
@@ -48,20 +50,28 @@ final class DeleteMenuItemTool extends AbstractTool
 			return ToolResult::error('Provide id or ids[].');
 		}
 
+		// #45: Edit State to trash, Delete to delete, on each item's own menu
+		// (ItemModel::canEditState() / canDelete()), checked for every item
+		// before anything changes.
+		$action = !empty($arguments['permanent']) ? 'core.delete' : 'core.edit.state';
+		$menus  = $this->menuTypesOfItems($ids);
+		$this->requireMenuItems($actor, $ids, $menus, $action === 'core.delete' ? 'delete' : 'trash');
+		foreach (array_unique($menus) as $menutype) {
+			$this->requireMenuAction($actor, $action, $menutype, $action === 'core.delete' ? 'delete menu items' : 'trash menu items');
+		}
+
 		$model = $this->getModel('com_menus', 'Item');
 
 		if (!empty($arguments['permanent'])) {
-			$idsCopy = $ids;
-			if (!$model->delete($idsCopy)) {
-				return ToolResult::error('Permanent delete rejected: ' . $model->getError());
-			}
-			return ToolResult::json(['ok' => true, 'deleted' => $ids, 'permanent' => true]);
+			$this->requireInTrash('#__menu', 'published', $ids, 'menu item');
+			$warning = $this->coreDeleteForGood($actor, $model, '#__menu', 'published', $ids, 'com_menus');
+			return ToolResult::json(['ok' => true, 'deleted' => $ids, 'permanent' => true] + $warning);
 		}
 
 		$idsCopy = $ids;
 		if (!$model->publish($idsCopy, -2)) {
 			return ToolResult::error('Trash rejected: ' . $model->getError());
 		}
-		return ToolResult::json(['ok' => true, 'trashed' => $ids, 'permanent' => false]);
+		return ToolResult::json(self::coreTrashResult($ids, $idsCopy));
 	}
 }

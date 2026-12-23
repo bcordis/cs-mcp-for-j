@@ -97,7 +97,7 @@ final class CreateArticleTool extends AbstractTool
 		$this->requireArticleEditStateFor($actor, 0, $catid, $arguments, true);
 
 		// Validated before anything is written, so a bad author creates nothing.
-		$author = array_key_exists('created_by', $arguments)
+		$author = array_key_exists('created_by', $arguments) && !$this->namesOnlyThemselves($actor, $arguments['created_by'], 'created_by')
 			? $this->resolveArticleAuthor($arguments['created_by'])
 			: ['id' => (int) $actor->id, 'name' => (string) $actor->name, 'username' => (string) $actor->username];
 		$this->requireCanSetAuthor($actor, (int) $author['id'], 'created_by', true);
@@ -219,7 +219,7 @@ final class CreateArticleTool extends AbstractTool
 		$response = [
 			'ok'       => true,
 			'id'       => $result['id'],
-			'title'    => $title,
+			'title'    => $this->storedArticleTitle($result['id'], $title),
 			'alias'    => $alias,
 			'catid'    => $catid,
 			'state'    => $data['state'],

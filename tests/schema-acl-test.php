@@ -40,6 +40,7 @@ namespace {
 	$root = dirname(__DIR__);
 	require $root . '/packages/com_csmcpforj/admin/src/MCP/McpException.php';
 	require $root . '/packages/plg_system_csmcpforj/src/Tools/Articles/ArticleAclTrait.php';
+	require $root . '/packages/plg_system_csmcpforj/src/Tools/Contacts/ContactEditTrait.php';
 	require $root . '/packages/plg_system_csmcpforj/src/Tools/SchemaOrg/SchemaAclTrait.php';
 
 	use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
@@ -138,9 +139,9 @@ namespace {
 	check($p->item($super, 'com_example.thing'), 'Super User may set other contexts');
 
 	// Articles and contacts: the item must exist and be editable by the caller.
-	$found   = new SchemaProbe((object) ['id' => 5, 'created_by' => 7]);
+	$found   = new SchemaProbe((object) ['id' => 5, 'created_by' => 7, 'catid' => 4]);
 	$missing = new SchemaProbe(null);
-	$editOwn = new User(7, ['com_content.article.5' => ['core.edit.own'], 'com_contact.contact.5' => ['core.edit.own']]);
+	$editOwn = new User(7, ['com_content.article.5' => ['core.edit.own'], 'com_contact.category.4' => ['core.edit.own']]);
 	$other   = new User(8, ['com_content.article.5' => ['core.edit.own']]);
 	check($found->item($editor, 'com_content.article'), 'Edit on the article may set its schema');
 	check($found->item($editOwn, 'com_content.article'), 'Edit Own on your own article may set its schema');
@@ -148,6 +149,10 @@ namespace {
 	check(!$found->item(new User(9), 'com_content.article'), 'no Edit may not');
 	check($found->item($editOwn, 'com_contact.contact'), 'Edit Own on your own contact may set its schema');
 	check(!$found->item($editor, 'com_contact.contact'), 'article rights do not reach contacts');
+	check(!$found->item(new User(8, ['com_contact.category.4' => ['core.edit.own']]), 'com_contact.contact'), 'Edit Own on someone else\'s contact may not');
+	check($found->item(new User(8, ['com_contact.category.4' => ['core.edit']]), 'com_contact.contact'), 'Edit on the contact\'s category may');
+	check(!$found->item(new User(7, ['com_contact.contact.5' => ['core.edit']]), 'com_contact.contact'), 'contacts have no asset of their own: it is never asked');
+	check(!$missing->item($editor, 'com_contact.contact'), 'a missing contact is refused');
 	check(!$missing->item($super, 'com_content.article'), 'a missing article is refused, even for a Super User');
 	check($missing->item($super, 'com_content.article', false), 'a Super User may clear a row whose article is gone');
 	check(!$missing->item($editor, 'com_content.article', false), 'nobody else may');

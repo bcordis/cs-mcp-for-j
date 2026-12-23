@@ -13,10 +13,13 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 final class DeleteCustomFieldTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'delete_custom_field'; }
 
 	public function getDescription(): string
@@ -52,8 +55,14 @@ final class DeleteCustomFieldTool extends AbstractTool
 
 		$model = $this->getModel('com_fields', 'Field');
 		$existing = $model->getItem($id);
-		if (!$existing || empty($existing->id)) {
-			return ToolResult::error('Custom field ' . $id . ' not found.');
+		$this->requireCoreItem($actor, $existing && !empty($existing->id) ? strtolower(explode('.', (string) $existing->context, 2)[0]) : '', 'custom field ' . $id, 'delete');
+
+		// #45: Delete on the field's asset (FieldModel::canDelete()), and Edit
+		// State too when it has to be trashed first.
+		$asset = strtolower(explode('.', (string) $existing->context, 2)[0]) . '.field.' . $id;
+		$this->requireCoreAction($actor, 'core.delete', $asset, 'delete this custom field');
+		if ((int) $existing->state !== -2) {
+			$this->requireCoreAction($actor, 'core.edit.state', $asset, 'trash this custom field (Joomla deletes only trashed fields)');
 		}
 
 		// com_fields' FieldModel::canDelete() refuses unless state=-2 (trashed) —
@@ -67,14 +76,11 @@ final class DeleteCustomFieldTool extends AbstractTool
 			if (!$model->publish($trashIds, -2)) {
 				return ToolResult::error('com_fields refused to trash the field before hard-delete: ' . ($model->getError() ?: 'unknown error from publish'));
 			}
+			$this->requireAllTrashed('#__fields', 'state', [$id], 'com_fields');
 		}
 
-		// FieldModel::delete() takes ids by reference and returns bool.
-		$ids = [$id];
-		if (!$model->delete($ids)) {
-			return ToolResult::error('com_fields rejected the field delete: ' . ($model->getError() ?: 'unknown error (model returned false without setting an error message)'));
-		}
+		$warning = $this->coreDeleteForGood($actor, $model, '#__fields', 'state', [$id], 'com_fields');
 
-		return ToolResult::json(['ok' => true, 'id' => $id, 'deleted' => true]);
+		return ToolResult::json(['ok' => true, 'id' => $id, 'deleted' => true] + $warning);
 	}
 }

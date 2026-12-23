@@ -46,11 +46,24 @@ trait ArticleAclTrait
 	/** Fields that only someone with Edit State may set (ArticleModel::getForm()). */
 	private static array $publishingFields = ['state', 'featured', 'publish_up', 'publish_down', 'featured_up', 'featured_down'];
 
+	/**
+	 * Create on an article category that exists: Joomla's save() makes a new
+	 * category, named after the number, for a catid it doesn't know. One answer
+	 * for one that doesn't exist and one the caller may not write in.
+	 */
 	private function requireArticleCreate(User $actor, int $catid): void
 	{
-		if (!$actor->authorise('core.create', 'com_content.category.' . $catid)) {
-			throw new McpException(-32002, 'Permission denied: you may not create articles in category ' . $catid
-				. '. That needs Joomla\'s Create permission on the category, the same as in the article editor.');
+		$db    = $this->db;
+		$found = $db->setQuery($db->getQuery(true)->select($db->quoteName('id'))->from($db->quoteName('#__categories'))
+			->where($db->quoteName('id') . ' = ' . $catid)->where($db->quoteName('extension') . ' = ' . $db->quote('com_content')))->loadResult();
+
+		if ($found === null && $actor->authorise('core.admin')) {
+			throw new McpException(-32602, 'Nothing was saved. ' . $catid . ' is not an article category. See list_categories.');
+		}
+
+		if ($found === null || !$actor->authorise('core.create', 'com_content.category.' . $catid)) {
+			throw new McpException(-32002, 'Permission denied: nothing was saved. There is no article category ' . $catid . ' that you may create '
+				. 'articles in. Check the id (list_categories); it needs Joomla\'s Create permission on the category, the same as in the article editor.');
 		}
 	}
 
@@ -66,8 +79,22 @@ trait ArticleAclTrait
 			return;
 		}
 
-		throw new McpException(-32002, 'Permission denied: you may not edit article ' . $id
-			. '. That needs Joomla\'s Edit permission, or Edit Own on an article you wrote.');
+		$this->refuseArticleEdit($actor, $id);
+	}
+
+	/**
+	 * One answer for an article that doesn't exist and one the caller may not
+	 * edit, so it doesn't tell which ids exist. A Super User may edit every
+	 * article, so for them it can only be the first.
+	 */
+	private function refuseArticleEdit(User $actor, int $id): never
+	{
+		if ($actor->authorise('core.admin')) {
+			throw new McpException(-32602, 'Article ' . $id . ' not found.');
+		}
+
+		throw new McpException(-32002, 'Permission denied: there is no article ' . $id . ' that you may edit. Check the id; it needs '
+			. 'Joomla\'s Edit permission, or Edit Own on an article you wrote.');
 	}
 
 	/** ArticleModel::canEditState(): the article for an existing one, else its category. */
@@ -116,11 +143,31 @@ trait ArticleAclTrait
 			. '; someone with Edit State can then publish it (publish_article).');
 	}
 
-	private function requireArticleDelete(User $actor, int $id): void
+	/**
+	 * Edit State to trash, Delete to delete for good, for every article before
+	 * anything changes. One answer for an article that doesn't exist and one
+	 * the caller may not remove.
+	 *
+	 * @param int[] $ids
+	 */
+	private function requireArticlesRemovable(User $actor, array $ids, bool $permanent): void
 	{
-		if (!$actor->authorise('core.delete', 'com_content.article.' . $id)) {
-			throw new McpException(-32002, 'Permission denied: you may not permanently delete article ' . $id
-				. '. That needs Joomla\'s Delete permission.');
+		$db    = $this->db;
+		$found = array_map('intval', $db->setQuery($db->getQuery(true)->select($db->quoteName('id'))->from($db->quoteName('#__content'))
+			->whereIn($db->quoteName('id'), $ids))->loadColumn());
+
+		foreach ($ids as $id) {
+			$exists = in_array($id, $found, true);
+
+			if (!$exists && $actor->authorise('core.admin')) {
+				throw new McpException(-32602, 'Nothing was changed: article ' . $id . ' not found.');
+			}
+
+			if (!$exists || !$actor->authorise($permanent ? 'core.delete' : 'core.edit.state', 'com_content.article.' . $id)) {
+				throw new McpException(-32002, 'Permission denied: nothing was changed. There is no article ' . $id . ' that you may '
+					. ($permanent ? 'permanently delete' : 'move to the trash') . '. Check the id; it needs Joomla\'s '
+					. ($permanent ? 'Delete' : 'Edit State') . ' permission on the article.');
+			}
 		}
 	}
 }

@@ -158,6 +158,44 @@ trait ModuleFieldsTrait
 	}
 
 	/**
+	 * Every module linked as a translation must be a site module the actor may
+	 * edit, the rule set_associations has: the link is stored on both modules.
+	 *
+	 * @param array<string, int> $associations language tag => module id
+	 */
+	private function requireModuleAssociations(\Joomla\CMS\User\User $actor, array $associations, int $ownId): void
+	{
+		// Joomla 5 has no associations for modules: ModuleModel would drop them
+		// and the call would still look like it worked.
+		$model = $this->getModel('com_modules', 'Module');
+		if (!(new \ReflectionProperty($model, 'associationsContext'))->getValue($model)) {
+			throw new \InvalidArgumentException('Nothing was saved. This Joomla version has no language associations for modules (Joomla 6 has). Leave associations out.');
+		}
+
+		$ids = array_values(array_unique(array_filter(array_map('intval', $associations), static fn (int $id): bool => $id !== $ownId)));
+
+		if ($ids === []) {
+			return;
+		}
+
+		$db    = $this->db;
+		$found = array_map('intval', $db->setQuery(
+			$db->getQuery(true)
+				->select($db->quoteName('id'))
+				->from($db->quoteName('#__modules'))
+				->whereIn($db->quoteName('id'), $ids)
+				->where($db->quoteName('client_id') . ' = 0')
+		)->loadColumn() ?: []);
+
+		foreach ($ids as $id) {
+			if (!in_array($id, $found, true) || !$actor->authorise('core.edit', 'com_modules.module.' . $id)) {
+				throw new \Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException(-32002, 'Permission denied: nothing was saved. There is no site module '
+					. $id . ' that you may edit, so it can\'t be linked as a translation.');
+			}
+		}
+	}
+
+	/**
 	 * Language tag => module id, as AdminModel::save() expects $data['associations'].
 	 *
 	 * @return array<string,int>

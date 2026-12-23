@@ -65,7 +65,7 @@ trait AssociationsTrait
 		[, $table, $title, $state] = self::$asTypes[$type];
 		$db    = $this->db;
 		$query = $db->getQuery(true)
-			->select([$db->quoteName('i.id'), $db->quoteName('i.' . $title, 'title'), $db->quoteName('i.language'), $db->quoteName('i.' . $state, 'state')])
+			->select([$db->quoteName('i.id'), $db->quoteName('i.' . $title, 'title'), $db->quoteName('i.language'), $db->quoteName('i.' . $state, 'state'), $db->quoteName('i.access')])
 			->from($db->quoteName($table, 'i'))
 			->where($db->quoteName('i.' . $state) . ' != -2');
 
@@ -141,6 +141,28 @@ trait AssociationsTrait
 		}
 
 		return $out;
+	}
+
+	/** The component whose admin screen shows these items. */
+	private static function asComponent(string $type, string $extension): string
+	{
+		return $type === 'category' ? $extension : explode('.', self::$asTypes[$type][0], 2)[0];
+	}
+
+	/**
+	 * Everything but articles is edited only in the administrator, which asks
+	 * for Access Administration Interface on the component first. Articles can
+	 * be edited on the site too, so Edit / Edit Own is enough for those, as in
+	 * update_article.
+	 */
+	private function asRequireScreen(User $actor, string $type, string $extension): void
+	{
+		$component = self::asComponent($type, $extension);
+
+		if ($type !== 'article' && !$actor->authorise('core.manage', $component)) {
+			throw new McpException(-32002, 'Permission denied: nothing was changed. Linking translations of this type needs Joomla\'s '
+				. 'Access Administration Interface permission on ' . $component . ' as well as Edit, the same as in the Joomla admin.');
+		}
 	}
 
 	/** Joomla's edit rule for one item: Edit, or Edit Own on an item you created. */

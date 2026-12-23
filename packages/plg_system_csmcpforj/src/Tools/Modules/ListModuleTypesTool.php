@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Modules;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -29,6 +30,8 @@ use Joomla\Database\DatabaseInterface;
  */
 final class ListModuleTypesTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'list_module_types'; }
 
 	public function getDescription(): string
@@ -59,6 +62,8 @@ final class ListModuleTypesTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->requireCoreScreen($actor, 'com_modules', 'list module types');
+
 		$clientFilter = isset($arguments['client_id']) ? (int) $arguments['client_id'] : null;
 		if ($clientFilter !== null && $clientFilter !== 0 && $clientFilter !== 1) {
 			return ToolResult::error('client_id must be 0 (site) or 1 (admin) if supplied.');

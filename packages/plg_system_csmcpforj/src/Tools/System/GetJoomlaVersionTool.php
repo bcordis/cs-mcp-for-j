@@ -22,8 +22,8 @@ final class GetJoomlaVersionTool extends AbstractTool
 
 	public function getDescription(): string
 	{
-		return 'Returns the running Joomla version, codename, release/dev statuses, and the '
-			. 'PHP version this Joomla instance is running on.';
+		return 'Returns the running Joomla version, codename, release/dev statuses, and, '
+			. 'for Super Users, the PHP version it is running on.';
 	}
 
 	public function getInputSchema(): array
@@ -36,13 +36,19 @@ final class GetJoomlaVersionTool extends AbstractTool
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		$v = new Version();
-		return ToolResult::json([
+		$info = [
 			'short_version' => $v->getShortVersion(),
 			'long_version'  => $v->getLongVersion(),
 			'is_in_dev'     => $v->isInDevelopmentState(),
 			'codename'      => Version::CODENAME,
-			'php_version'   => PHP_VERSION,
 			'mcp_extension' => 'cs-mcp-for-j ' . \Cybersalt\Component\Csmcpforj\Administrator\MCP\Server::serverVersion(),
-		]);
+		];
+
+		// The PHP version is on System Information, which only Super Users can open.
+		if ($actor->authorise('core.admin')) {
+			$info['php_version'] = PHP_VERSION;
+		}
+
+		return ToolResult::json($info);
 	}
 }

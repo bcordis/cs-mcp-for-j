@@ -18,6 +18,7 @@ use Joomla\CMS\User\User;
 final class DeleteUserTool extends AbstractTool
 {
 	use UsersAclTrait;
+	use \Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 
 	public function getName(): string { return 'delete_user'; }
 
@@ -63,11 +64,13 @@ final class DeleteUserTool extends AbstractTool
 			$this->requireCanEditTargetUser($actor, $targetId);
 		}
 
-		$model = $this->getModel('com_users', 'User');
-		$idsCopy = $ids;
-		if (!$model->delete($idsCopy)) {
-			return ToolResult::error('Delete rejected: ' . $model->getError());
+		$missing = array_values(array_diff($ids, array_keys($this->coreStates('#__users', 'block', $ids))));
+		if ($missing !== []) {
+			return ToolResult::error('Nothing was deleted. No user with id ' . implode(', ', $missing) . '.');
 		}
-		return ToolResult::json(['ok' => true, 'deleted' => $ids]);
+
+		$model = $this->getModel('com_users', 'User');
+		$warning = $this->coreDeleteForGood($actor, $model, '#__users', 'block', $ids, 'com_users');
+		return ToolResult::json(['ok' => true, 'deleted' => $ids] + $warning);
 	}
 }

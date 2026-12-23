@@ -36,13 +36,89 @@ abstract class AbstractTool implements ToolInterface
 	final public function execute(array $arguments, User $actor): ToolResult
 	{
 		try {
-			return $this->run($arguments, $actor);
+			return $this->run($this->booleansFromText($this->withoutNulls($arguments)), $actor);
 		} catch (Throwable $e) {
 			// ErrorText keeps SQL, the table prefix and server paths away from
 			// non-Super-Users and logs the full exception when it hides anything.
 			return ToolResult::error($this->getName() . ' failed: '
 				. ErrorText::forClient($e, $actor, 'tools/call', ['subject' => $this->getName()]), $e);
 		}
+	}
+
+	/**
+	 * Some AI apps send null for every argument they leave out. Saved as it is,
+	 * that empties dates and texts, and null for a menu item's home takes the
+	 * site's home page away. So null counts as left out, unless the tool's
+	 * schema allows it. Required arguments stay, and so does null inside an
+	 * object, where it deletes a key.
+	 *
+	 * Only for MCP for J's own tools: an add-on may give null a meaning
+	 * without saying so in its schema.
+	 */
+	private function withoutNulls(array $arguments): array
+	{
+		if (!\in_array(null, $arguments, true) || !str_starts_with(static::class, 'Cybersalt\\Plugin\\System\\Csmcpforj\\Tools\\')) {
+			return $arguments;
+		}
+
+		$schema     = (array) $this->getInputSchema();
+		$properties = (array) ($schema['properties'] ?? []);
+		$required   = (array) ($schema['required'] ?? []);
+
+		foreach (array_keys($arguments, null, true) as $name) {
+			$types = (array) (((array) ($properties[$name] ?? []))['type'] ?? []);
+
+			if ($types !== [] && !\in_array('null', $types, true) && !\in_array($name, $required, true)) {
+				unset($arguments[$name]);
+			}
+		}
+
+		return $arguments;
+	}
+
+	/**
+	 * Some clients send yes/no arguments as text. PHP counts the text "false"
+	 * (and "no", and "off") as true, so permanent: "no" would delete for good.
+	 * Turn the usual words into real booleans where the tool's schema says
+	 * boolean, and refuse anything else that isn't a yes or a no.
+	 */
+	private function booleansFromText(array $arguments): array
+	{
+		$odd = array_filter($arguments, static fn (mixed $v): bool => $v !== null && !\is_bool($v));
+
+		if ($odd === []) {
+			return $arguments;
+		}
+
+		// An add-on may write (parts of) its schema as objects.
+		$schema     = (array) $this->getInputSchema();
+		$properties = (array) ($schema['properties'] ?? []);
+
+		foreach ($odd as $name => $value) {
+			$types = (array) (((array) ($properties[$name] ?? []))['type'] ?? []);
+
+			// Text stays text where the argument may be text as well.
+			if (!\in_array('boolean', $types, true) || \in_array('string', $types, true)) {
+				continue;
+			}
+
+			// And a number, list or object stays what it is where that is allowed; only a word is turned.
+			if (array_diff($types, ['boolean', 'null']) !== [] && (!\is_string($value) || is_numeric($value))) {
+				continue;
+			}
+
+			$word = \is_scalar($value) ? strtolower(trim((string) $value)) : null;
+
+			if (\in_array($word, ['true', '1', 'yes', 'on'], true)) {
+				$arguments[$name] = true;
+			} elseif (\in_array($word, ['false', '0', 'no', 'off', ''], true)) {
+				$arguments[$name] = false;
+			} else {
+				throw new McpException(-32602, 'Nothing was done. ' . $name . ' must be true or false.');
+			}
+		}
+
+		return $arguments;
 	}
 
 	abstract protected function run(array $arguments, User $actor): ToolResult;

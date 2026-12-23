@@ -79,12 +79,13 @@ abstract class ArticleStateTool extends AbstractTool
 		$rows = $this->articleRows($ids);
 
 		foreach ($ids as $id) {
-			if (!isset($rows[$id])) {
+			if (!isset($rows[$id]) && $actor->authorise('core.admin')) {
 				throw new McpException(-32602, 'Nothing was changed: article ' . $id . ' not found.');
 			}
-			if (!$this->canEditArticleState($actor, $id, (int) $rows[$id]['catid'])) {
-				throw new McpException(-32002, 'Nothing was changed. ' . ($this->targetState() === 1 ? 'Publishing' : 'Unpublishing')
-					. ' article ' . $id . ' needs Joomla\'s Edit State permission on it, which you do not have.');
+			// One answer for both, so it doesn't tell which ids exist.
+			if (!isset($rows[$id]) || !$this->canEditArticleState($actor, $id, (int) $rows[$id]['catid'])) {
+				throw new McpException(-32002, 'Permission denied: nothing was changed. There is no article ' . $id . ' that you may '
+					. ($this->targetState() === 1 ? 'publish' : 'unpublish') . '. Check the id; it needs Joomla\'s Edit State permission on the article.');
 			}
 		}
 
@@ -115,7 +116,7 @@ abstract class ArticleStateTool extends AbstractTool
 				$entry['note'] = 'Published, but its Finish Publishing date (' . $row['publish_down'] . ' UTC) has passed, so visitors still do not see it.';
 			}
 			if ((int) $row['state'] !== $this->targetState()) {
-				$entry['note'] = 'The state did not change to ' . $this->targetState() . '. A workflow on this site may control publishing.';
+				$entry['note'] = 'The state did not change to ' . $this->targetState() . '. Someone else may have the article checked out, or a workflow on this site controls publishing.';
 			}
 
 			$result[] = $entry;

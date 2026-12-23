@@ -62,6 +62,7 @@ final class ReadTemplateFileTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->assertMayRead($actor);
 		$clientId = $this->parseClientId($arguments);
 		$template = $this->requireString($arguments, 'template');
 		$path     = $this->requireString($arguments, 'path');

@@ -60,6 +60,7 @@ final class ListTemplateFilesTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->assertMayRead($actor);
 		$clientId = $this->parseClientId($arguments);
 		$template = $this->requireString($arguments, 'template');
 		$subpath  = trim((string) ($arguments['subpath'] ?? ''));

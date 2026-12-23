@@ -37,6 +37,7 @@ use Joomla\Database\ParameterType;
  */
 final class UpdateMenuItemTool extends AbstractTool
 {
+	use MenuAclTrait;
 	use MenuItemFieldsTrait;
 
 	private const UPDATABLE = [
@@ -120,11 +121,38 @@ final class UpdateMenuItemTool extends AbstractTool
 		}
 
 		$id    = $this->requirePositiveInt($arguments, 'id');
-		$model = $this->getModel('com_menus', 'Item');
+		$this->requireMenuItems($actor, [$id], $this->menuTypesOfItems([$id]), 'edit');
+
+		$model    = $this->getModel('com_menus', 'Item');
 		$existing = $model->getItem($id);
 		if (!$existing || empty($existing->id)) {
-			return ToolResult::error('Menu item ' . $id . ' not found.');
+			return ToolResult::error('Menu item ' . $id . ' could not be loaded.');
 		}
+
+		// #45: Joomla's ItemController::allowEdit() on the item's own menu (the
+		// admin menu "main" can't be edited there at all), core.create on a
+		// menu the item moves to, and Edit State for the publishing fields.
+		$currentMenu = (string) $existing->menutype;
+		$this->requireMenuAction($actor, 'core.edit', $currentMenu, 'edit menu items');
+
+		$targetMenu = array_key_exists('menutype', $arguments) ? trim((string) $arguments['menutype']) : $currentMenu;
+		if ($targetMenu !== $currentMenu) {
+			$menu = $this->menuRow($targetMenu);
+			if ($menu === null || $menu['client_id'] !== (int) $existing->client_id) {
+				return ToolResult::error('Nothing was saved. There is no menu "' . $targetMenu . '" that this item can move to. Use list_menus for the menutype values.');
+			}
+			$targetMenu = $menu['menutype'];
+			$this->requireMenuAction($actor, 'core.create', $targetMenu, 'move menu items');
+			$this->requireMenuAction($actor, 'core.edit', $targetMenu, 'move menu items');
+		}
+
+		$this->requireCoreStateFields(
+			$actor,
+			$this->menuAclAsset($targetMenu),
+			array_intersect_key($arguments, array_flip(['published', 'publish_up', 'publish_down', 'menuordering'])),
+			['published' => (int) $existing->published, 'menuordering' => 0, 'publish_up' => (string) ($existing->publish_up ?? ''), 'publish_down' => (string) ($existing->publish_down ?? '')],
+			'menu item ' . $id
+		);
 
 		$data = ['id' => $id];
 		foreach (self::UPDATABLE as $key) {
@@ -163,11 +191,15 @@ final class UpdateMenuItemTool extends AbstractTool
 		 * menuordering 0 means "leave the position alone" — we never reorder on a
 		 * field update unless the caller asked to.
 		 */
-		if (!array_key_exists('menutype', $data)) {
-			$data['menutype'] = $existing->menutype;
-		}
+		$data['menutype'] = $targetMenu;
 		if (!array_key_exists('parent_id', $data)) {
-			$data['parent_id'] = (int) $existing->parent_id;
+			// Moved to another menu without a parent: top level there. The old
+			// parent stays behind in the old menu.
+			$data['parent_id'] = $targetMenu !== $currentMenu ? 1 : (int) $existing->parent_id;
+		}
+		$data['parent_id'] = (int) $data['parent_id'];
+		if ($targetMenu !== $currentMenu || $data['parent_id'] !== (int) $existing->parent_id) {
+			$this->requireMenuParent($data['parent_id'], $targetMenu, (int) $existing->client_id, $id);
 		}
 		$data['menuordering'] = 0;
 
@@ -183,6 +215,8 @@ final class UpdateMenuItemTool extends AbstractTool
 		 * "cannot unset default". Re-supplying the stored values is a no-op for
 		 * every other item: the table already holds them.
 		 */
+		$this->requireHomeFlag($arguments);
+
 		if (!array_key_exists('home', $data)) {
 			$data['home'] = (int) $existing->home;
 		}
@@ -191,6 +225,10 @@ final class UpdateMenuItemTool extends AbstractTool
 		}
 		if (!array_key_exists('published', $data)) {
 			$data['published'] = (int) $existing->published;
+		}
+
+		if ((int) $data['home'] === 1 && (int) $existing->home !== 1 && (int) $data['published'] !== 1) {
+			return ToolResult::error('Nothing was saved. A home page has to be published: with an unpublished one, visitors get a 404 on the front page. Publish the item first, or in the same call.');
 		}
 
 		if (array_key_exists('menuordering', $arguments)) {
@@ -247,7 +285,7 @@ final class UpdateMenuItemTool extends AbstractTool
 		 * calling Route::_(), which is fatal under the API application. Only
 		 * worth checking when something that feeds the clash scope changes.
 		 */
-		if (array_key_exists('alias', $arguments) || array_key_exists('parent_id', $arguments) || array_key_exists('language', $arguments)) {
+		if (array_key_exists('alias', $arguments) || $data['parent_id'] !== (int) $existing->parent_id || array_key_exists('language', $arguments)) {
 			$alias = array_key_exists('alias', $arguments) ? (string) $arguments['alias'] : (string) $existing->alias;
 			$title = array_key_exists('title', $arguments) ? (string) $arguments['title'] : (string) $existing->title;
 			$alias = $this->effectiveMenuAlias($alias, $title, (string) $data['language']);
@@ -353,6 +391,7 @@ final class UpdateMenuItemTool extends AbstractTool
 				return ToolResult::error('A menu item set to "All" languages cannot have associations. Set language to a specific tag first (it can be done in the same call).');
 			}
 
+			$this->requireMenuAssociations($actor, $associations, $id);
 			$data['associations'] = $associations;
 		} elseif ($assocEnabled) {
 			$data['associations'] = MenusHelper::getAssociations($id);

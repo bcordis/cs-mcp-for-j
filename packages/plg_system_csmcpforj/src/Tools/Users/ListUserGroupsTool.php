@@ -12,11 +12,14 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Users;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\User\User;
 
 final class ListUserGroupsTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'list_user_groups'; }
 
 	public function getDescription(): string
@@ -34,6 +37,8 @@ final class ListUserGroupsTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->requireCoreScreen($actor, 'com_users', 'list user groups');
+
 		$query = $this->db->getQuery(true)
 			->select($this->db->quoteName(['id', 'parent_id', 'lft', 'rgt', 'title']))
 			->from($this->db->quoteName('#__usergroups'))

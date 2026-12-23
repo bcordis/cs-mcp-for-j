@@ -14,6 +14,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Workflows;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\Factory;
+use Joomla\CMS\User\User;
 use Joomla\Database\ParameterType;
 
 /**
@@ -81,7 +82,7 @@ trait WorkflowsTrait
 	}
 
 	/** Trash then delete, through a com_workflow model (they only delete trashed rows). */
-	private function wfDelete(string $model, array $ids): array
+	private function wfDelete(User $actor, string $model, string $table, array $ids): array
 	{
 		$m   = $this->getModel('com_workflow', $model);
 		$pks = $ids;
@@ -90,12 +91,8 @@ trait WorkflowsTrait
 			throw new \RuntimeException('com_workflow refused to trash them: ' . strip_tags((string) $m->getError()));
 		}
 
-		$pks = $ids;
+		$this->requireAllTrashed($table, 'published', $ids, 'com_workflow');
 
-		if (!$m->delete($pks)) {
-			throw new \RuntimeException('They were trashed, but com_workflow refused the delete: ' . strip_tags((string) $m->getError()));
-		}
-
-		return $ids;
+		return ['deleted' => $ids] + $this->coreDeleteForGood($actor, $m, $table, 'published', $ids, 'com_workflow');
 	}
 }

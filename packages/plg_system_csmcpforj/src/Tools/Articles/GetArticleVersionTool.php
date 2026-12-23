@@ -55,7 +55,7 @@ final class GetArticleVersionTool extends AbstractTool
 		$article = $this->getModel('com_content', 'Article')->getItem($id);
 
 		if (!$article || empty($article->id)) {
-			return ToolResult::error('Article ' . $id . ' not found.');
+			$this->refuseArticleEdit($actor, $id);
 		}
 
 		$this->requireHistoryAccess($actor, $article);

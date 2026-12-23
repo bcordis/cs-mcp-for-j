@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Users;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Event\MultiFactor\NotifyActionLog;
 use Joomla\CMS\Factory;
@@ -63,18 +64,24 @@ final class ResetUserMfaTool extends AbstractTool
 		$this->refuseUnknownArguments($arguments);
 
 		$userId = (int) $arguments['user_id'];
-		$user   = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($userId);
+
+		if ($userId === (int) $actor->id) {
+			return ToolResult::error('Nothing was changed. Turn off your own MFA in your user profile in Joomla, signed in with MFA; not over MCP.');
+		}
+
+		// Before "no user with id", so it doesn't tell which ids exist.
+		if (!$actor->authorise('core.admin')) {
+			throw new McpException(-32002, 'Permission denied: only a Super User may turn off MFA for a user (Joomla\'s rule).');
+		}
+
+		$user = Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById($userId);
 
 		if ($user->id <= 0) {
 			return ToolResult::error('Nothing was changed. No user with id ' . $userId . '.');
 		}
 
-		if ((int) $user->id === (int) $actor->id) {
-			return ToolResult::error('Nothing was changed. Turn off your own MFA in your user profile in Joomla, signed in with MFA; not over MCP.');
-		}
-
-		if (!$actor->authorise('core.admin') || $user->authorise('core.admin')) {
-			return ToolResult::error('Nothing was changed. Only a Super User may turn off MFA, and not for another Super User (Joomla\'s rule).');
+		if ($user->authorise('core.admin')) {
+			return ToolResult::error('Nothing was changed. MFA can\'t be turned off for another Super User (Joomla\'s rule).');
 		}
 
 		$db      = $this->db;

@@ -124,6 +124,32 @@ namespace {
 	$check('plugin: from <folder plugin=…> (J4 namespaced)', $el('<extension><files><folder plugin="mcpthing">services</folder><folder>src</folder></files></extension>', 'plugin') === 'mcpthing');
 	$check('plugin: no files, no element → ""', $el('<extension><name>x</name></extension>', 'plugin') === '');
 
+	// 4. Yes/no arguments sent as text: "no" must never count as yes.
+	$bools = new \ReflectionMethod(AbstractTool::class, 'booleansFromText');
+	$flag  = $tool(['f' => ['type' => 'boolean'], 't' => ['type' => ['boolean', 'string']], 'n' => (object) ['type' => ['boolean', 'null']], 's' => ['type' => 'string'], 'i' => ['type' => ['boolean', 'integer']]], 'write');
+	$conv  = static function (array $in) use ($bools, $flag): mixed {
+		try {
+			return $bools->invoke($flag, $in);
+		} catch (McpException $e) {
+			return 'refused';
+		}
+	};
+
+	foreach (['false', 'FALSE', ' no ', 'off', '0', '', 0, 0.0, false] as $no) {
+		$check('means no: ' . var_export($no, true), $conv(['f' => $no]) === ['f' => false]);
+	}
+	foreach (['true', 'True', 'yes', 'on', '1', 1, true] as $yes) {
+		$check('means yes: ' . var_export($yes, true), $conv(['f' => $yes]) === ['f' => true]);
+	}
+	foreach (['maybe', 'nein', 2, -1, [], [false], ['x' => 1]] as $odd) {
+		$check('refused: ' . var_export($odd, true), $conv(['f' => $odd]) === 'refused');
+	}
+	$check('null is left alone', $conv(['f' => null]) === ['f' => null]);
+	$check('text where text is allowed too', $conv(['t' => 'no', 's' => 'false']) === ['t' => 'no', 's' => 'false']);
+	$check('boolean or null, schema as object', $conv(['n' => 'no']) === ['n' => false]);
+	$check('boolean or number: a word is turned, a number stays', [$conv(['i' => 'no']), $conv(['i' => 'true']), $conv(['i' => 0]), $conv(['i' => 5]), $conv(['i' => '5']), $conv(['i' => 'maybe'])] === [['i' => false], ['i' => true], ['i' => 0], ['i' => 5], ['i' => '5'], 'refused']);
+	$check('an argument the schema does not know', $conv(['x' => 'no']) === ['x' => 'no']);
+
 	echo "tool-arguments-test: $pass passed, $fail failed\n";
 	exit($fail === 0 ? 0 : 1);
 }

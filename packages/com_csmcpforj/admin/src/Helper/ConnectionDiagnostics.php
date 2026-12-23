@@ -245,6 +245,7 @@ final class ConnectionDiagnostics
 				->from($db->quoteName(ActivityLog::TABLE, 'a'))
 				->join('LEFT', $db->quoteName('#__users', 'u') . ' ON ' . $db->quoteName('u.id') . ' = ' . $db->quoteName('a.user_id'))
 				->whereIn($db->quoteName('a.source'), $sources, ParameterType::STRING)
+				->whereNotIn($db->quoteName('a.event'), ActivityLog::AUDIT_EVENTS, ParameterType::STRING)
 				->whereIn($db->quoteName('a.status'), $statuses, ParameterType::STRING)
 				->where($db->quoteName('a.created') . ' >= ' . $db->quote(gmdate('Y-m-d H:i:s', time() - self::DAYS * 86400)))
 				->order($db->quoteName('a.id') . ' DESC'),

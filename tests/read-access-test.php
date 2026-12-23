@@ -84,6 +84,16 @@ namespace {
 			return self::readRowOnSite($u, $row, 'published', [1], $now);
 		}
 
+		public function tag(User $u, array $row): bool
+		{
+			return $this->readTagRow($u, $row, $this->readScope($u, 'com_tags'));
+		}
+
+		public function field(User $u, array $row): bool
+		{
+			return $this->readFieldRow($u, $row);
+		}
+
 		public function category(User $u, array $row, string $scope): bool
 		{
 			return $this->readCategoryRow($u, $row, 'com_content', $scope);
@@ -156,6 +166,34 @@ namespace {
 	$editor = new User(7, ['com_content.category.5' => ['core.edit', 'core.edit.own']], [1]);
 	check(!$p->category($editor, ['published' => 0, 'created_user_id' => 7] + $cat, 'site'), 'Edit alone does not show an unpublished category: categories are edited in the admin only');
 
+	// Tags.
+	$tagAdmin = new User(9, ['com_tags' => ['core.manage'], '' => ['core.login.admin']], [1, 2]);
+	$tag      = ['id' => 4, 'access' => 1, 'published' => 1];
+	check($p->tag($author, $tag), 'published public tag is visible');
+	check(!$p->tag($author, ['published' => 0] + $tag), 'unpublished tag hidden on the site rule');
+	check(!$p->tag($author, ['access' => 3] + $tag), 'tag outside the viewing levels hidden');
+	check($p->tag($tagAdmin, ['published' => 0] + $tag), 'unpublished tag visible with the Tags screen');
+	check(!$p->tag($tagAdmin, ['access' => 3] + $tag), 'the Tags screen still needs the Access level');
+	check(!$p->tag($manager, ['published' => 0] + $tag), 'access to Articles says nothing about Tags');
+	check($p->tag($super, ['published' => -2, 'access' => 3] + $tag), 'Super User sees any tag');
+
+	// Custom fields and field groups: the component of the context decides.
+	$field = ['id' => 3, 'context' => 'com_content.article', 'access' => 1, 'state' => 1, 'group_id' => 0, 'group_access' => null, 'group_state' => null];
+	$group = ['group_id' => 2, 'group_access' => 1, 'group_state' => 1];
+	check($p->field($author, $field), 'published public field is visible');
+	check($p->field($author, $group + $field), '... in a published public group too');
+	check(!$p->field($author, ['state' => 0] + $field), 'unpublished field hidden on the site rule');
+	check(!$p->field($author, ['access' => 3] + $field), 'field outside the viewing levels hidden');
+	check(!$p->field($author, ['group_state' => 0] + $group + $field), 'field in an unpublished group hidden on the site rule');
+	check(!$p->field($author, ['group_access' => 3] + $group + $field), 'field in a group outside the viewing levels hidden');
+	check(!$p->field($author, ['group_access' => null, 'group_state' => null] + $group + $field), 'field whose group is gone hidden');
+	check($p->field($manager, ['state' => 0] + $field), 'unpublished field visible with the component\'s admin screen');
+	check($p->field($manager, ['group_state' => 0] + $group + $field), '... in an unpublished group too');
+	check(!$p->field($manager, ['access' => 3] + $field), 'the admin rule still needs the Access level');
+	check(!$p->field($manager, ['group_access' => 3] + $group + $field), '... of the group too');
+	check(!$p->field($manager, ['context' => 'com_users.user', 'state' => 0] + $field), 'access to Articles says nothing about user fields');
+	check($p->field($super, ['state' => -2, 'access' => 3] + $field), 'Super User sees any field');
+
 	// The SQL form of the site rule.
 	$sql = $p->siteSql($author);
 	check(str_contains($sql, '`a`.`access` IN (1,2)'), 'site SQL limits the Access level');
@@ -172,6 +210,13 @@ namespace {
 		'Categories/ListCategoriesInTool.php' => 'readCategoryRow(',
 		'Menus/GetMenuItemTool.php'           => 'menuItemReadable(',
 		'Menus/ListMenuItemsTool.php'         => 'readSiteCondition(',
+		'Menus/ListMenusTool.php'             => 'readSiteCondition(',
+		'Tags/GetTagTool.php'                 => 'readTagRow(',
+		'Tags/ListTagsTool.php'               => 'readScope($actor, \'com_tags\')',
+		'Fields/GetCustomFieldTool.php'       => 'readFieldRow(',
+		'Fields/ListCustomFieldsTool.php'     => 'readFieldRow(',
+		'Fields/GetFieldGroupTool.php'        => 'readFieldRow(',
+		'Fields/ListFieldGroupsTool.php'      => 'readFieldRow(',
 		'Modules/GetModuleTool.php'           => 'moduleReadable(',
 		'Modules/ListModulesTool.php'         => 'readSiteCondition(',
 	];

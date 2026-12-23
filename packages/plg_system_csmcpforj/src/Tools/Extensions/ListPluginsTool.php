@@ -12,11 +12,14 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Extensions;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\User\User;
 
 final class ListPluginsTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'list_plugins'; }
 
 	public function getDescription(): string
@@ -44,6 +47,8 @@ final class ListPluginsTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->requireCoreScreen($actor, 'com_plugins', 'list plugins');
+
 		$query = $this->db->getQuery(true)
 			->select($this->db->quoteName(['extension_id', 'element', 'folder', 'name', 'enabled', 'ordering', 'protected', 'locked']))
 			->from($this->db->quoteName('#__extensions'))

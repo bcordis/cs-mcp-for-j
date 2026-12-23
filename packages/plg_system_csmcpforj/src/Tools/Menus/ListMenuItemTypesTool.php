@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Menus;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
@@ -42,6 +43,8 @@ use Joomla\Database\DatabaseInterface;
  */
 final class ListMenuItemTypesTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'list_menu_item_types'; }
 
 	public function getDescription(): string
@@ -69,6 +72,8 @@ final class ListMenuItemTypesTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->requireCoreScreen($actor, 'com_menus', 'list menu item types');
+
 		$filter = trim((string) ($arguments['component'] ?? ''));
 		if ($filter !== '' && preg_match('/^com_[a-z0-9_]+$/', $filter) !== 1) {
 			return ToolResult::error('component must look like com_<name> if supplied.');

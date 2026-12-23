@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\JoomlaUpdate;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Factory;
 use Joomla\CMS\User\User;
@@ -31,6 +32,8 @@ use Joomla\Database\DatabaseInterface;
  */
 final class JoomlaUpdateHealthcheckTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'joomla_update_healthcheck'; }
 
 	public function getDescription(): string
@@ -69,6 +72,9 @@ final class JoomlaUpdateHealthcheckTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		// Joomla Update's own dispatcher asks for Super User rights, not Access Administration Interface.
+		$this->requireCoreAction($actor, 'core.admin', 'root.1', 'run the Joomla update health check');
+
 		$db = Factory::getContainer()->get(DatabaseInterface::class);
 		$checks = [];
 

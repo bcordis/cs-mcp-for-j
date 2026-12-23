@@ -12,6 +12,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\SchemaOrg;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\Factory;
 use Joomla\CMS\User\User;
@@ -34,6 +35,8 @@ use Joomla\CMS\User\User;
  */
 final class GetSchemaorgSiteProfileTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'get_schemaorg_site_profile'; }
 
 	public function getDescription(): string
@@ -59,6 +62,9 @@ final class GetSchemaorgSiteProfileTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		// These are the System - Schema.org plugin's options, as get_plugin_params.
+		$this->requireCoreAction($actor, 'core.edit', 'com_plugins', 'read the site-wide Schema.org profile');
+
 		$query = $this->db->getQuery(true)
 			->select($this->db->quoteName(['extension_id', 'enabled', 'params']))
 			->from($this->db->quoteName('#__extensions'))

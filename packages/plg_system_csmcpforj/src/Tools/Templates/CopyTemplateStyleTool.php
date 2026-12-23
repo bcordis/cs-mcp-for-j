@@ -53,7 +53,8 @@ final class CopyTemplateStyleTool extends AbstractTool
 		$this->refuseUnknownArguments($arguments);
 		$this->requireCoreAction($actor, 'core.create', 'com_templates', 'copy template styles');
 
-		$id  = (int) $arguments['style_id'];
+		$id    = (int) $arguments['style_id'];
+		$title = trim((string) ($arguments['title'] ?? '')) !== '' ? $this->coreCleanTitle($arguments['title']) : '';
 		$db  = $this->db;
 		$row = $db->setQuery($db->getQuery(true)->select($db->quoteName(['id', 'template', 'client_id', 'title']))->from($db->quoteName('#__template_styles'))
 			->where($db->quoteName('id') . ' = ' . $id))->loadAssoc();
@@ -77,8 +78,6 @@ final class CopyTemplateStyleTool extends AbstractTool
 		if ($newId <= 0) {
 			return ToolResult::error('Joomla reported no error, but no copy was found.');
 		}
-
-		$title = trim((string) ($arguments['title'] ?? ''));
 
 		if ($title !== '') {
 			$db->setQuery($db->getQuery(true)->update($db->quoteName('#__template_styles'))->set($db->quoteName('title') . ' = ' . $db->quote($title))

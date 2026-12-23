@@ -12,11 +12,14 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Languages;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Joomla\CMS\User\User;
 
 final class ListLanguagesTool extends AbstractTool
 {
+	use ReadAccessTrait;
+
 	public function getName(): string { return 'list_languages'; }
 
 	public function getDescription(): string
@@ -48,6 +51,11 @@ final class ListLanguagesTool extends AbstractTool
 
 		if (isset($arguments['client_id'])) {
 			$query->where($this->db->quoteName('client_id') . ' = ' . (int) $arguments['client_id']);
+		}
+
+		// Without the Languages screen: the site's own languages that are switched on.
+		if ($this->readScope($actor, 'com_languages') === 'site') {
+			$query->where($this->db->quoteName('client_id') . ' = 0')->where($this->db->quoteName('enabled') . ' = 1');
 		}
 
 		$rows = $this->db->setQuery($query)->loadAssocList() ?: [];

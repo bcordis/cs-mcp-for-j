@@ -160,15 +160,23 @@ final class UpdateArticleTool extends AbstractTool
 
 		$existing = $model->getItem($id);
 		if (!$existing || empty($existing->id)) {
-			return ToolResult::error('Article ' . $id . ' not found.');
+			$this->refuseArticleEdit($actor, $id);
 		}
 
 		// Joomla's permissions (2.14.0): Edit or Edit Own, Edit State for the
 		// publishing fields, Create on a new category. See ArticleAclTrait.
 		$this->requireArticleEdit($actor, $existing);
 		$this->requireArticleEditStateFor($actor, $id, (int) $existing->catid, $arguments, false);
-		if (array_key_exists('catid', $arguments) && (int) $arguments['catid'] !== (int) $existing->catid) {
-			$this->requireArticleCreate($actor, (int) $arguments['catid']);
+		if (array_key_exists('catid', $arguments)) {
+			// A whole number only: Joomla's save() makes a new category for "8abc".
+			$catid = filter_var($arguments['catid'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+			if ($catid === false) {
+				throw new McpException(-32602, 'Nothing was saved. catid must be the id of an article category; got ' . json_encode($arguments['catid']) . '. See list_categories.');
+			}
+			if ($catid !== (int) $existing->catid) {
+				$this->requireArticleCreate($actor, $catid);
+			}
+			$arguments['catid'] = $catid;
 		}
 
 		$hits = null;
@@ -204,6 +212,7 @@ final class UpdateArticleTool extends AbstractTool
 		}
 		$author = null;
 		if (array_key_exists('created_by', $arguments)) {
+			$this->requireMayNameAuthor($actor, 'created_by');
 			$author             = $this->resolveArticleAuthor($arguments['created_by']);
 			$this->requireCanSetAuthor($actor, (int) $author['id'], 'created_by', false);
 			$data['created_by'] = $author['id'];

@@ -61,10 +61,18 @@ final class ListAssociationsTool extends AbstractTool
 
 		$type      = (string) $arguments['type'];
 		$extension = $this->asExtension($arguments);
+		$this->requireCoreScreen($actor, self::asComponent($type, $extension), 'see these items');
+
+		// As the item lists: only what is in the caller's viewing levels.
+		$levels    = $actor->authorise('core.admin') ? null : array_map('intval', $actor->getAuthorisedViewLevels());
 		$languages = $this->asLanguages();
 		$db        = $this->db;
 		$query     = $this->asBase($type, $extension)->where($db->quoteName('i.language') . ' != ' . $db->quote('*'))
 			->order([$db->quoteName('i.language'), $db->quoteName('i.' . self::$asTypes[$type][2])]);
+
+		if ($levels !== null) {
+			$query->whereIn($db->quoteName('i.access'), $levels === [] ? [0] : $levels);
+		}
 
 		if (!empty($arguments['language'])) {
 			$query->where($db->quoteName('i.language') . ' = ' . $db->quote((string) $arguments['language']));
@@ -82,16 +90,23 @@ final class ListAssociationsTool extends AbstractTool
 		$out    = [];
 
 		foreach ($items as $id => $item) {
-			$linked = [];
+			$linked = $hidden = [];
 
 			foreach ($groups[$keys[$id] ?? ''] ?? [] as $memberId) {
-				if ($memberId !== (int) $id && isset($all[$memberId])) {
+				if ($memberId === (int) $id || !isset($all[$memberId])) {
+					continue;
+				}
+
+				if ($levels !== null && !in_array((int) $all[$memberId]['access'], $levels, true)) {
+					// Linked, but not theirs to see: no title, and not "missing" either.
+					$hidden[] = (string) $all[$memberId]['language'];
+				} else {
 					$linked[(string) $all[$memberId]['language']] = ['id' => $memberId, 'title' => (string) $all[$memberId]['title']];
 				}
 			}
 
 			ksort($linked);
-			$missing = array_values(array_diff(array_keys($languages), array_keys($linked), [(string) $item['language']]));
+			$missing = array_values(array_diff(array_keys($languages), array_keys($linked), $hidden, [(string) $item['language']]));
 
 			if (!empty($arguments['missing_only']) && $missing === []) {
 				continue;

@@ -49,7 +49,7 @@ final class DeleteGuidedTourTool extends AbstractTool
 		$this->requireCoreAction($actor, 'core.delete', 'com_guidedtours', 'delete guided tours');
 
 		$isTour = $arguments['type_of'] === 'tour';
-		$ids    = array_values(array_filter(array_map('intval', (array) $arguments['ids']),
+		$ids    = array_values(array_filter(array_unique(array_map('intval', (array) $arguments['ids'])),
 			fn (int $id): bool => $id > 0 && $this->gtRow($isTour ? '#__guidedtours' : '#__guidedtour_steps', $id) !== null));
 
 		if ($ids === []) {
@@ -64,12 +64,12 @@ final class DeleteGuidedTourTool extends AbstractTool
 			return ToolResult::error('Nothing was deleted. com_guidedtours refused to trash them: ' . strip_tags((string) $model->getError()));
 		}
 
-		$pks = $ids;
-
-		if (!$model->delete($pks)) {
-			return ToolResult::error('com_guidedtours refused: ' . strip_tags((string) $model->getError()));
+		if (!$isTour) {
+			$this->requireAllTrashed('#__guidedtour_steps', 'published', $ids, 'com_guidedtours');
 		}
 
-		return ToolResult::json(['ok' => true, 'type_of' => $arguments['type_of'], 'deleted' => $ids]);
+		$warning = $this->coreDeleteForGood($actor, $model, $isTour ? '#__guidedtours' : '#__guidedtour_steps', 'published', $ids, 'com_guidedtours');
+
+		return ToolResult::json(['ok' => true, 'type_of' => $arguments['type_of'], 'deleted' => $ids] + $warning);
 	}
 }

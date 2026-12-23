@@ -448,8 +448,10 @@ trait CoreItemsTrait
 			return ToolResult::error('Nothing was deleted. Pass id, or ids.');
 		}
 
-		$permanent = !empty($arguments['permanent']);
-		$found     = [];
+		$permanent   = !empty($arguments['permanent']);
+		$found       = [];
+		$toTrash     = [];
+		$stateColumn = $spec['state_column'] ?? 'published';
 
 		foreach ($ids as $id) {
 			$row = $this->ciRow($spec, $id);
@@ -459,7 +461,13 @@ trait CoreItemsTrait
 			}
 
 			$asset = $this->ciAsset($spec, $spec['category'] ? (int) $row['catid'] : 0);
-			$this->requireCoreAction($actor, 'core.edit.state', $asset, 'trash ' . $spec['noun'] . ' ' . $id);
+			$inTrash = $permanent && (int) ($row[$stateColumn] ?? 0) === -2;
+
+			// Joomla asks only for Delete on what is already in the trash.
+			if (!$inTrash) {
+				$this->requireCoreAction($actor, 'core.edit.state', $asset, 'trash ' . $spec['noun'] . ' ' . $id);
+				$toTrash[] = $id;
+			}
 
 			if ($permanent) {
 				$this->requireCoreAction($actor, 'core.delete', $asset, 'delete ' . $spec['noun'] . ' ' . $id);
@@ -475,23 +483,24 @@ trait CoreItemsTrait
 		}
 
 		$model = $this->getModel($spec['component'], $spec['model']);
-		$pks   = $found;
+		$pks   = $toTrash;
+		$trash = !$permanent || ($spec['delete_needs_trash'] ?? true);
 
-		if ((!$permanent || ($spec['delete_needs_trash'] ?? true)) && !$model->publish($pks, -2)) {
+		if ($pks !== [] && $trash && !$model->publish($pks, -2)) {
 			return ToolResult::error('Nothing was deleted. ' . $spec['component'] . ' refused to trash them: ' . strip_tags((string) $model->getError()));
 		}
 
 		if (!$permanent) {
-			return ToolResult::json(['ok' => true, 'trashed' => $found, 'permanent' => false] + ($missing === [] ? [] : ['not_found' => $missing]));
+			return ToolResult::json(self::coreTrashResult($found, $pks) + ($missing === [] ? [] : ['not_found' => $missing]));
 		}
 
-		$pks = $found;
-
-		if (!$model->delete($pks)) {
-			return ToolResult::error('They were trashed, but ' . $spec['component'] . ' refused the permanent delete: ' . strip_tags((string) $model->getError()));
+		if ($trash) {
+			$this->requireAllTrashed($spec['table'], $stateColumn, $found, $spec['component']);
 		}
 
-		return ToolResult::json(['ok' => true, 'deleted' => $found, 'permanent' => true] + ($missing === [] ? [] : ['not_found' => $missing]));
+		$warning = $this->coreDeleteForGood($actor, $model, $spec['table'], $stateColumn, $found, $spec['component']);
+
+		return ToolResult::json(['ok' => true, 'deleted' => $found, 'permanent' => true] + ($missing === [] ? [] : ['not_found' => $missing]) + $warning);
 	}
 
 	// ---- helpers ------------------------------------------------------------

@@ -64,7 +64,7 @@ final class DeleteActionLogsTool extends AbstractTool
 		}
 
 		// com_actionlogs' Dispatcher: Super Users only.
-		$this->requireCoreAction($actor, 'core.admin', 'root.1', 'delete User Actions Log entries (Super Users only, as in Joomla)');
+		$this->requireCoreAction($actor, 'core.admin', 'root.1', 'delete User Actions Log entries');
 
 		$model = $this->getModel('com_actionlogs', 'Actionlogs');
 		$db    = $this->db;

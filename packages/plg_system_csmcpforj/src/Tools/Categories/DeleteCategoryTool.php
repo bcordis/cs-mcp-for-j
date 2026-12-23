@@ -13,11 +13,14 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Categories;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\Factory;
 use Joomla\CMS\User\User;
 
 final class DeleteCategoryTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'delete_category'; }
 
 	public function getDescription(): string
@@ -54,6 +57,23 @@ final class DeleteCategoryTool extends AbstractTool
 			return ToolResult::error('Provide id or ids[].');
 		}
 
+		// #45: Edit State to trash, Delete to delete, on each category's own
+		// asset (CategoryModel::canEditState() / canDelete()), checked for every
+		// category before anything changes.
+		$action = !empty($arguments['permanent']) ? 'core.delete' : 'core.edit.state';
+		$db     = $this->db;
+		$exts   = $db->setQuery($db->getQuery(true)->select($db->quoteName(['id', 'extension']))->from($db->quoteName('#__categories'))
+			->whereIn($db->quoteName('id'), $ids))->loadAssocList('id', 'extension') ?: [];
+		foreach ($ids as $catId) {
+			if ($catId === 1) {
+				return ToolResult::error('Nothing was changed. Category 1 is Joomla\'s hidden root category; every other category hangs under it.');
+			}
+			$this->requireCoreItem($actor, explode('.', (string) ($exts[$catId] ?? ''), 2)[0], 'category ' . $catId, $action === 'core.delete' ? 'delete' : 'trash');
+		}
+		foreach ($exts as $catId => $catExtension) {
+			$this->requireCoreAction($actor, $action, $catExtension . '.category.' . (int) $catId, ($action === 'core.delete' ? 'delete category ' : 'trash category ') . (int) $catId);
+		}
+
 		$model = $this->getModel('com_categories', 'Category');
 		$first = $model->getItem($ids[0]);
 		if ($first && !empty($first->extension)) {
@@ -83,17 +103,15 @@ final class DeleteCategoryTool extends AbstractTool
 		}
 
 		if (!empty($arguments['permanent'])) {
-			$idsCopy = $ids;
-			if (!$model->delete($idsCopy)) {
-				return ToolResult::error('Permanent delete rejected: ' . $model->getError());
-			}
-			return ToolResult::json(['ok' => true, 'deleted' => $ids, 'permanent' => true]);
+			$this->requireInTrash('#__categories', 'published', $ids, 'category');
+			$warning = $this->coreDeleteForGood($actor, $model, '#__categories', 'published', $ids, 'com_categories');
+			return ToolResult::json(['ok' => true, 'deleted' => $ids, 'permanent' => true] + $warning);
 		}
 
 		$idsCopy = $ids;
 		if (!$model->publish($idsCopy, -2)) {
 			return ToolResult::error('Trash rejected: ' . $model->getError());
 		}
-		return ToolResult::json(['ok' => true, 'trashed' => $ids, 'permanent' => false]);
+		return ToolResult::json(self::coreTrashResult($ids, $idsCopy));
 	}
 }

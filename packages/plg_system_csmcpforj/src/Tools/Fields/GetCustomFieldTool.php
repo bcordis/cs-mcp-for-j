@@ -13,10 +13,16 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\ReadAccessTrait;
 use Joomla\CMS\User\User;
 
 final class GetCustomFieldTool extends AbstractTool
 {
+	use ReadAccessTrait;
+
+	/** Field settings the site's own edit form shows anyone who fills the field in. */
+	private const SITE_FIELD_PARAMS = ['options', 'multiple', 'maxlength', 'filter', 'first', 'last', 'step', 'showtime', 'schemes', 'relative'];
+
 	public function getName(): string { return 'get_custom_field'; }
 
 	public function getDescription(): string
@@ -25,7 +31,9 @@ final class GetCustomFieldTool extends AbstractTool
 			. 'fieldparams + params decoded from JSON, plus the M:N-joined assigned_cat_ids '
 			. '(category ids from #__fields_categories — restricts which articles the field '
 			. 'shows on; empty array means "all categories"; [-1] means "no categories" — see '
-			. 'update_custom_field for the semantics).';
+			. 'update_custom_field for the semantics). Without access to the admin screens of the '
+			. 'component the context belongs to, only published fields your account can see are returned, '
+			. 'without the note and the settings only the admin shows.';
 	}
 
 	public function getInputSchema(): array
@@ -44,15 +52,27 @@ final class GetCustomFieldTool extends AbstractTool
 	{
 		$id = $this->requirePositiveInt($arguments, 'id');
 		$query = $this->db->getQuery(true)
-			->select('*')
-			->from($this->db->quoteName('#__fields'))
-			->where($this->db->quoteName('id') . ' = ' . $id);
+			->select($this->db->quoteName('a') . '.*')
+			->select([$this->db->quoteName('g.access', 'group_access'), $this->db->quoteName('g.state', 'group_state')])
+			->from($this->db->quoteName('#__fields', 'a'))
+			->leftJoin($this->db->quoteName('#__fields_groups', 'g') . ' ON ' . $this->db->quoteName('g.id') . ' = ' . $this->db->quoteName('a.group_id'))
+			->where($this->db->quoteName('a.id') . ' = ' . $id);
 		$row = $this->db->setQuery($query)->loadAssoc();
-		if (!$row) {
-			return ToolResult::error('Custom field ' . $id . ' not found.');
+		if (!$row || !$this->readFieldRow($actor, $row)) {
+			return ToolResult::error('Custom field ' . $id . ' not found, or your account may not see it.');
 		}
+		$row = self::readWithoutAdminColumns($row, ['group_access', 'group_state']);
 		$row['params']      = $row['params'] ? json_decode((string) $row['params'], true) : null;
 		$row['fieldparams'] = $row['fieldparams'] ? json_decode((string) $row['fieldparams'], true) : null;
+
+		// Without the admin screens: no note, and of the settings only what the
+		// site's edit form shows (an SQL field's query, for one, is admin only).
+		if ($this->readScope($actor, self::readContextComponent($row)) === 'site') {
+			$row                = self::readWithoutAdminColumns($row, ['note', 'params']);
+			$row['fieldparams'] = is_array($row['fieldparams'])
+				? array_intersect_key($row['fieldparams'], array_flip(self::SITE_FIELD_PARAMS))
+				: null;
+		}
 
 		// assigned_cat_ids lives in the M:N join table #__fields_categories, not on
 		// the field row itself. An empty list here means "all categories" (the default

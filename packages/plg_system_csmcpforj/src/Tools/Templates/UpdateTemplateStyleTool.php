@@ -15,6 +15,8 @@ use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\McpException;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
 use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
+use Joomla\CMS\Form\Field\SubformField;
+use Joomla\CMS\Form\Form;
 use Joomla\CMS\User\User;
 use Joomla\Registry\Registry;
 
@@ -48,8 +50,21 @@ use Joomla\Registry\Registry;
  *     inheritable and parent (hidden read-only fields the installer sets for
  *     child templates; get_template_style returns them).
  *
- * @partial-save-safe Safe because this tool writes #__template_styles
- * DIRECTLY and never calls StyleModel::save(). Keep it that way: for a site
+ * Permissions (#45), as the style edit screen: Edit on Templates (plus its
+ * Access Administration Interface); changing the default needs Edit State
+ * (StyleModel::getForm() unsets `home` without it). A user who isn't a Super
+ * User may only set params the style's own form has (the template's
+ * templateDetails.xml <config> plus fields plugins add): Joomla's form drops
+ * any other key, and such keys are how some frameworks point a style at
+ * another layout (Gantry's `configuration` outline). Their values also go
+ * through each field's own filter and validation rule, as the form's do: a
+ * template prints some params straight into the page (Atum's colours,
+ * Cassiopeia's fonts), in the administrator too, so an unfiltered value there
+ * would run as script in a Super User's session.
+ *
+ * @partial-save-safe Safe because this tool saves the row through
+ * StyleTable (bind/check/store, so onTableBeforeStore listeners see it) and
+ * never calls StyleModel::save(). Keep it that way: for a site
  * style, StyleModel::save() rewrites #__menu.template_style_id from
  * $data['assigned'] and, when that key is missing, removes the style from
  * EVERY menu item it was assigned to ("If unassigned then all existing maps
@@ -123,7 +138,7 @@ final class UpdateTemplateStyleTool extends AbstractTool
 		$id = $this->requirePositiveInt($arguments, 'id');
 
 		$query = $this->db->getQuery(true)
-			->select($this->db->quoteName(['id', 'template', 'client_id', 'home', 'title', 'params']))
+			->select($this->db->quoteName(['id', 'template', 'client_id', 'home', 'title', 'params', 'parent']))
 			->from($this->db->quoteName('#__template_styles'))
 			->where($this->db->quoteName('id') . ' = ' . $id);
 
@@ -134,16 +149,27 @@ final class UpdateTemplateStyleTool extends AbstractTool
 
 		$clientId      = (int) $row['client_id'];
 		$updates       = [];
-		$newTitle      = isset($arguments['title']) ? trim((string) $arguments['title']) : null;
+		$newTitle      = isset($arguments['title']) && $arguments['title'] !== '' ? $this->coreCleanTitle($arguments['title']) : null;
 		$paramsPatch   = $arguments['params'] ?? null;
 		$paramsChanged = false;
-		$homeReset     = null;
+		$filtered      = [];
 
-		if ($newTitle !== null && $newTitle !== '' && $newTitle !== (string) $row['title']) {
+		if ($newTitle !== null && $newTitle !== (string) $row['title']) {
 			$updates['title'] = $newTitle;
 		}
 
 		if (is_array($paramsPatch)) {
+			if ($paramsPatch !== [] && !$actor->authorise('core.admin')) {
+				$sent        = $paramsPatch;
+				$paramsPatch = $this->filterParamsThroughForm($row, $paramsPatch);
+
+				foreach ($sent as $name => $value) {
+					if ((is_string($value) && $paramsPatch[$name] !== $value) || (is_array($value) && $paramsPatch[$name] != $value)) {
+						$filtered[] = (string) $name;
+					}
+				}
+			}
+
 			$updates['params'] = (new Registry($this->mergeJsonPatch((string) ($row['params'] ?? ''), $paramsPatch)))->toString();
 			$paramsChanged     = true;
 		}
@@ -151,18 +177,19 @@ final class UpdateTemplateStyleTool extends AbstractTool
 		if (array_key_exists('home', $arguments)) {
 			$home = $this->validateHome($arguments['home'], $row);
 			if ($home !== (string) $row['home']) {
-				// Joomla's style form unsets home for anyone without Edit State.
-				$this->requireCoreAction($actor, 'core.edit.state', 'com_templates', 'change the default template style');
+				// StyleModel::getForm() unsets `home` for anyone without Edit
+				// State on Templates; refuse it here instead of dropping it.
+				$this->requireCoreAction($actor, 'core.edit.state', 'com_templates', 'change which template style is the default');
 				$updates['home'] = $home;
-				// StyleTable::store(): the value moves, it is never shared.
-				$homeReset = $home !== '0' ? $home : null;
 			}
 		}
 
 		$assigned = null;
 		if (array_key_exists('assigned_menu_item_ids', $arguments)) {
 			// Joomla only shows and saves the Menus Assignment tab for someone
-			// with Edit on Menus (StyleModel::save(), style/edit.php).
+			// with Edit State on Templates and Edit on Menus (StyleModel::save(),
+			// style/edit.php).
+			$this->requireCoreAction($actor, 'core.edit.state', 'com_templates', 'assign template styles to menu items');
 			if (!$actor->authorise('core.edit', 'com_menus')) {
 				return ToolResult::error(
 					'Permission denied: assigning a template style to menu items needs the "Edit" permission on Menus '
@@ -186,24 +213,8 @@ final class UpdateTemplateStyleTool extends AbstractTool
 
 		$this->db->transactionStart();
 		try {
-			if ($homeReset !== null) {
-				$this->db->setQuery(
-					$this->db->getQuery(true)
-						->update($this->db->quoteName('#__template_styles'))
-						->set($this->db->quoteName('home') . ' = ' . $this->db->quote('0'))
-						->where($this->db->quoteName('client_id') . ' = ' . $clientId)
-						->where($this->db->quoteName('home') . ' = ' . $this->db->quote($homeReset))
-						->where($this->db->quoteName('id') . ' != ' . $id)
-				)->execute();
-			}
-
 			if ($updates !== []) {
-				$update = $this->db->getQuery(true)->update($this->db->quoteName('#__template_styles'));
-				foreach ($updates as $col => $val) {
-					$update->set($this->db->quoteName($col) . ' = ' . $this->db->quote($val));
-				}
-				$update->where($this->db->quoteName('id') . ' = ' . $id);
-				$this->db->setQuery($update)->execute();
+				$this->storeThroughTable($id, $updates + ['home' => (string) $row['home']]);
 			}
 
 			if ($assigned !== null) {
@@ -228,11 +239,176 @@ final class UpdateTemplateStyleTool extends AbstractTool
 		if (isset($updates['home'])) {
 			$response['home'] = $updates['home'];
 		}
+		if ($filtered !== []) {
+			$response['params_filtered'] = $filtered;
+			$response['note']            = 'Joomla\'s form filter changed the params_filtered values before saving. Read the style back to see what was stored.';
+		}
 		if ($assignResult !== null) {
 			$response += $assignResult;
 		}
 
 		return ToolResult::json($response);
+	}
+
+	/**
+	 * Save title / params / home through Joomla's StyleTable rather than a
+	 * bare UPDATE: bind() keeps the all-languages default from being unset,
+	 * store() moves `home` off whichever other style held the same value, and
+	 * onTableBeforeStore listeners (an add-on guarding its framework's
+	 * params) get to see and refuse the change. Never StyleModel::save(): see
+	 * the class comment.
+	 *
+	 * @param array<string, string> $values
+	 */
+	private function storeThroughTable(int $id, array $values): void
+	{
+		$table = $this->getModel('com_templates', 'Style')->getTable();
+
+		if (!$table->load($id)) {
+			throw new \RuntimeException('Template style ' . $id . ' could not be loaded: ' . $table->getError());
+		}
+
+		if (!$table->bind($values) || !$table->check() || !$table->store()) {
+			throw new \RuntimeException('Joomla refused the template style: ' . $table->getError());
+		}
+	}
+
+	/**
+	 * Joomla's style edit screen saves only the params its form has: the
+	 * template's own templateDetails.xml <config> plus fields plugins add in
+	 * onContentPrepareForm (StyleModel::preprocessForm()). Any other key is
+	 * dropped. For a user who isn't a Super User, refuse such keys instead of
+	 * storing them: a framework template can keep a pointer there (Gantry 5's
+	 * `configuration` names the outline a style renders), and pointing it at
+	 * another outline is not something Joomla's screen allows.
+	 *
+	 * What is left goes through the field's filter and validation rule, exactly
+	 * as Form::filter() and Form::validate() run them on the edit screen. Only
+	 * the params in this call: an old stored value isn't this call's business.
+	 *
+	 * @param array<string, mixed> $patch param => value (null removes the param)
+	 * @return array<string, mixed> the values to store
+	 */
+	private function filterParamsThroughForm(array $row, array $patch): array
+	{
+		$template = (string) $row['template'];
+
+		try {
+			$form = $this->getModel('com_templates', 'Style')->getForm([
+				'client_id' => (int) $row['client_id'],
+				'template'  => $template,
+				'parent'    => (string) ($row['parent'] ?? ''),
+				'home'      => (string) $row['home'],
+			], false);
+		} catch (\Throwable) {
+			$form = false;
+		}
+
+		if (!$form instanceof Form) {
+			throw new McpException(-32002, 'Permission denied: the style form of the template "' . $template
+				. '" could not be loaded, so only a Super User can change this style\'s params.');
+		}
+
+		// What the rules see around the field: the stored params with this change.
+		$stored  = (new Registry((string) ($row['params'] ?? '')))->toArray();
+		$context = new Registry(['params' => (new Registry($this->mergeJsonPatch((string) ($row['params'] ?? ''), $patch)))->toArray()]);
+
+		return $this->filterParamsGroup($form, 'params', $template, $patch, $stored, $context);
+	}
+
+	/**
+	 * One level of params: the fields directly in $group, and the groups nested
+	 * in it (<fields name="…"> inside the config's own <fields>).
+	 *
+	 * @param array<string, mixed> $patch
+	 * @param array<string, mixed> $stored the values stored at this level
+	 * @return array<string, mixed>
+	 */
+	private function filterParamsGroup(Form $form, string $group, string $template, array $patch, array $stored, Registry $context): array
+	{
+		$fields = [];
+		$nested = [];
+
+		foreach ($form->getGroup($group, true) as $field) {
+			$in = (string) $field->group;
+
+			if ($in === $group) {
+				$fields[(string) $field->fieldname] = $field;
+			} elseif (str_starts_with($in, $group . '.')) {
+				$nested[explode('.', substr($in, strlen($group) + 1), 2)[0]] = true;
+			}
+		}
+
+		$allowed = array_map('strval', array_keys($fields + $nested));
+		$outside = array_values(array_diff(array_map('strval', array_keys($patch)), $allowed));
+
+		if ($outside !== []) {
+			throw new McpException(-32002, 'Permission denied: nothing was saved. The "' . $template . '" style form has no field '
+				. implode(', ', $outside) . ($group === 'params' ? '' : ' in ' . substr($group, 7)) . ', so only a Super User can set '
+				. (count($outside) === 1 ? 'it' : 'them') . ' (Joomla\'s own style screen drops params its form doesn\'t have). '
+				. ($allowed === [] ? 'This template\'s style form has no params fields.' : 'Params on the form: ' . implode(', ', $allowed) . '.'));
+		}
+
+		$clean = [];
+
+		foreach ($patch as $name => $value) {
+			if ($value === null) {
+				$clean[$name] = null;
+
+				continue;
+			}
+
+			$refusal = new McpException(-32602, 'Nothing was saved. The "' . $template . '" style form doesn\'t accept this value for ' . $name . '.');
+
+			if (!isset($fields[(string) $name])) {
+				if (!is_array($value)) {
+					throw $refusal;
+				}
+
+				// Stored as sent, like any other param: the group is replaced, not merged.
+				$clean[$name] = array_filter(
+					$this->filterParamsGroup($form, $group . '.' . $name, $template, $value, (array) ($stored[$name] ?? []), $context),
+					static fn (mixed $inner): bool => $inner !== null
+				);
+
+				continue;
+			}
+
+			$field = $fields[(string) $name];
+
+			// A list where the form has one value: templates print it as text
+			// and break the page. A field that already stores a list may keep one.
+			if (is_array($value) && ((!$field->multiple && !$field instanceof SubformField && !is_array($stored[$name] ?? null))
+				|| !self::plainParamKeys($value))) {
+				throw $refusal;
+			}
+
+			// The form posts switches as "1" / "0".
+			$value = $field->filter(is_bool($value) ? ($value ? '1' : '0') : $value, $group, $context);
+			$valid = $field->validate($value, $group, $context);
+
+			// Again after the filter: a repeatable field turns text into a list there.
+			if ($value === null || $valid instanceof \Throwable || $valid === false
+				|| ((is_array($value) || is_object($value)) && !self::plainParamKeys((array) $value))) {
+				throw $refusal;
+			}
+
+			$clean[$name] = $value;
+		}
+
+		return $clean;
+	}
+
+	/** No markup in the keys of a list value: field filters only look at the values. */
+	private static function plainParamKeys(array $value): bool
+	{
+		foreach ($value as $key => $item) {
+			if (preg_match('/[<>"\'&]/', (string) $key) === 1 || ((is_array($item) || is_object($item)) && !self::plainParamKeys((array) $item))) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**

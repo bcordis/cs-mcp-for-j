@@ -53,6 +53,10 @@ final class EnableUserApiTokenTool extends AbstractTool
 		}
 		$enabled = (bool) $arguments['enabled'];
 
+		// Before "not found", so it doesn't tell which ids exist.
+		if ($userId !== (int) $actor->id) {
+			$this->requireUsersRight($actor, 'core.edit', 'turning on the API token of another user');
+		}
 		if (!$this->userExists($userId)) {
 			return ToolResult::error('User ' . $userId . ' not found.');
 		}

@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Modules;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\Language\Associations;
 use Joomla\CMS\User\User;
 
@@ -29,6 +30,7 @@ use Joomla\CMS\User\User;
  */
 final class UpdateModuleTool extends AbstractTool
 {
+	use CoreAclTrait;
 	use ModuleFieldsTrait;
 
 	private const UPDATABLE_SCALARS = ['title', 'note', 'content', 'position', 'ordering', 'access', 'showtitle', 'language', 'published'];
@@ -84,11 +86,26 @@ final class UpdateModuleTool extends AbstractTool
 	protected function run(array $arguments, User $actor): ToolResult
 	{
 		$id    = $this->requirePositiveInt($arguments, 'id');
-		$model = $this->getModel('com_modules', 'Module');
+		$this->requireCoreScreen($actor, 'com_modules', 'edit modules');
+
+		$model    = $this->getModel('com_modules', 'Module');
 		$existing = $model->getItem($id);
 		if (!$existing || empty($existing->id)) {
 			return ToolResult::error('Module ' . $id . ' not found.');
 		}
+
+		// #45: ModuleController::allowEdit() checks Edit on the module's own
+		// asset; ModuleModel::getForm() drops the publishing fields without
+		// Edit State on it.
+		$asset = 'com_modules.module.' . $id;
+		$this->requireCoreAction($actor, 'core.edit', $asset, 'edit this module');
+		$this->requireCoreStateFields(
+			$actor,
+			$asset,
+			array_intersect_key($arguments, array_flip(['published', 'ordering', 'publish_up', 'publish_down'])),
+			['published' => (int) $existing->published, 'ordering' => (int) $existing->ordering, 'publish_up' => (string) ($existing->publish_up ?? ''), 'publish_down' => (string) ($existing->publish_down ?? '')],
+			'module ' . $id
+		);
 
 		$data = ['id' => $id];
 		foreach (self::UPDATABLE_SCALARS as $key) {
@@ -142,6 +159,7 @@ final class UpdateModuleTool extends AbstractTool
 				return ToolResult::error('A module set to "All" languages cannot have associations. Set language to a specific tag first (it can be done in the same call).');
 			}
 
+			$this->requireModuleAssociations($actor, $associations, $id);
 			$data['associations'] = $associations;
 		}
 

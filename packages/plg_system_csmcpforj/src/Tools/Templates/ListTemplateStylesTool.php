@@ -13,10 +13,13 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Templates;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 final class ListTemplateStylesTool extends AbstractTool
 {
+	use CoreAclTrait;
+
 	public function getName(): string { return 'list_template_styles'; }
 
 	public function getDescription(): string
@@ -40,6 +43,8 @@ final class ListTemplateStylesTool extends AbstractTool
 
 	protected function run(array $arguments, User $actor): ToolResult
 	{
+		$this->requireCoreAction($actor, 'core.manage', 'com_templates', 'see the template styles');
+
 		$query = $this->db->getQuery(true)
 			->select($this->db->quoteName(['id', 'template', 'client_id', 'home', 'title', 'inheritable', 'parent']))
 			->from($this->db->quoteName('#__template_styles'))

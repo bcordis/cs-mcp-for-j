@@ -62,7 +62,7 @@ trait ArticleFieldsTrait
 			: ' Pass only the keys you want to set; the rest stay at Joomla\'s defaults.';
 
 		$date = static fn (string $what, bool $nullable): array => [
-			'type'        => 'string',
+			'type'        => $nullable ? ['string', 'null'] : 'string',
 			'description' => $what . ' In UTC, as "YYYY-MM-DD HH:MM:SS" (the format get_article returns). A value with "Z" or an offset such as "+02:00" is converted to UTC; a value without one is taken as UTC.'
 				. ($nullable ? ' "" (or null) clears it.' : '')
 				. ($forUpdate ? ' Omit to keep the current value.' : ''),

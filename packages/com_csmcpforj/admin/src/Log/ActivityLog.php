@@ -18,7 +18,7 @@ use Joomla\Utilities\IpHelper;
 
 /**
  * The MCP for Joomla activity log: one row per event in #__csmcpforj_log,
- * shown under Components → MCP for Joomla → Logs.
+ * shown under Components → MCP for J → Logs.
  *
  * Added in 2.9.0 after Stefan Gagner's OAuth test failed with a bare
  * "server_error" and nothing anywhere on the site said why. Every OAuth step,

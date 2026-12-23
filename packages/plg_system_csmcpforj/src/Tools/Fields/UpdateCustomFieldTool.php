@@ -13,6 +13,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Tools\Fields;
 
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\AbstractTool;
 use Cybersalt\Component\Csmcpforj\Administrator\MCP\ToolResult;
+use Cybersalt\Plugin\System\Csmcpforj\Tools\CoreAclTrait;
 use Joomla\CMS\User\User;
 
 /**
@@ -72,6 +73,7 @@ use Joomla\CMS\User\User;
  */
 final class UpdateCustomFieldTool extends AbstractTool
 {
+	use CoreAclTrait;
 	use FieldsArgumentsTrait;
 	use \Cybersalt\Plugin\System\Csmcpforj\Tools\Permissions\AuthorChangeTrait;
 
@@ -141,9 +143,13 @@ final class UpdateCustomFieldTool extends AbstractTool
 
 		$model = $this->getModel('com_fields', 'Field');
 		$existing = $model->getItem($id);
-		if (!$existing || empty($existing->id)) {
-			return ToolResult::error('Custom field ' . $id . ' not found.');
-		}
+		$this->requireCoreItem($actor, $existing && !empty($existing->id) ? strtolower(explode('.', (string) $existing->context, 2)[0]) : '', 'custom field ' . $id, 'edit');
+
+		// #45: FieldController::allowEdit() (Edit, or Edit Own on a field you
+		// created) on the field's asset; Edit State for state / ordering.
+		$asset = strtolower(explode('.', (string) $existing->context, 2)[0]) . '.field.' . $id;
+		$this->requireCoreEditOrOwn($actor, $asset, (int) ($existing->created_user_id ?? 0), 'edit this custom field');
+		$this->requireCoreStateFields($actor, $asset, array_intersect_key($arguments, array_flip(['state', 'ordering'])), ['state' => (int) $existing->state, 'ordering' => (int) $existing->ordering], 'custom field ' . $id);
 
 		// PATCH baseline — every column the model expects on save(), seeded
 		// from existing values so omitted args preserve current state.
@@ -176,11 +182,15 @@ final class UpdateCustomFieldTool extends AbstractTool
 		if (array_key_exists('state', $arguments)) {
 			$data['state'] = $this->fieldState($arguments['state']);
 		}
+		if (array_key_exists('group_id', $arguments) && (int) $arguments['group_id'] !== (int) $existing->group_id) {
+			$this->requireFieldGroupOfContext((int) $arguments['group_id'], (string) $existing->context);
+		}
 		// Publishing-tab fields: bound only when supplied, so an update that
 		// leaves them out never touches them (FieldTable::check() only fills
 		// created_time when it is empty and never touches created_user_id on
 		// an existing row).
 		if (array_key_exists('created_user_id', $arguments)) {
+			$this->requireMayNameAuthor($actor, 'created_user_id');
 			$data['created_user_id'] = $this->fieldCreatorId($arguments['created_user_id'], 'created_user_id');
 			$this->requireCanSetAuthor($actor, (int) $data['created_user_id'], 'created_user_id', false);
 		}
