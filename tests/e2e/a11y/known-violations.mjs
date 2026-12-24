@@ -7,26 +7,26 @@
 //
 // From the first scans on 2026-12-24 (MCP for J 2.19.4, Joomla 6.2.2, Atum),
 // in light and dark mode and at 320 px. The value is the issue that tracks
-// it, filled in when the issue is opened.
+// it. Overview: https://github.com/cybersalt/cs-mcp-for-j/issues/85
 export const KNOWN = {
 	catalog: {
-		'color-contrast': 'to be opened',
+		'color-contrast': 'https://github.com/cybersalt/cs-mcp-for-j/issues/86',
 	},
 	// Also seen once on a site after many sign-ins, not on a fresh run:
 	// link-in-text-block (a link told apart from its text by colour only)
 	// in a Dashboard notice. It goes in the Dashboard issue.
 	dashboard: {
-		'color-contrast': 'to be opened',
+		'color-contrast': 'https://github.com/cybersalt/cs-mcp-for-j/issues/87',
 	},
 	diagnostics: {
-		label: 'to be opened',
-		'scrollable-region-focusable': 'to be opened',
+		label: 'https://github.com/cybersalt/cs-mcp-for-j/issues/90',
+		'scrollable-region-focusable': 'https://github.com/cybersalt/cs-mcp-for-j/issues/90',
 	},
 	logs: {
-		'color-contrast': 'to be opened',
+		'color-contrast': 'https://github.com/cybersalt/cs-mcp-for-j/issues/88',
 	},
 	setupguide: {
-		'color-contrast': 'to be opened',
-		'scrollable-region-focusable': 'to be opened',
+		'color-contrast': 'https://github.com/cybersalt/cs-mcp-for-j/issues/89',
+		'scrollable-region-focusable': 'https://github.com/cybersalt/cs-mcp-for-j/issues/89',
 	},
 };
