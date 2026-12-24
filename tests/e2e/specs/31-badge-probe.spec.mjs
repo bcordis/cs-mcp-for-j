@@ -1,6 +1,7 @@
-// Every badge style the admin templates use, checked for contrast in Atum's
-// light and dark modes, including badges the test site never shows (an
-// update waiting, a superseded or experimental add-on, the Pro tier).
+// Every badge style and status text colour the admin templates use, checked
+// for contrast in Atum's light and dark modes, including ones the test site
+// never shows (an update waiting, a superseded or experimental add-on, the
+// Pro tier, a warning count on the Logs screen).
 //
 // The class lists are read from the templates themselves, so a badge added
 // later is checked too. Each one is placed on a real admin page, inside
@@ -23,19 +24,29 @@ function badgeStyles() {
 		try { src = readFileSync(join(TMPL, dir, 'default.php'), 'utf8'); } catch { continue; }
 		for (const m of src.matchAll(/class="(badge\b[^"]*)"/g)) {
 			const cls = m[1].replace(/<\?php.*?\?>/g, ' ').replace(/\s+/g, ' ').trim();
-			if (/\b(bg|text-bg)-/.test(cls)) found.set(cls, dir);
+			if (/\b(bg|text-bg)-/.test(cls)) found.set(`${dir}|${cls}`, { cls, screen: dir });
 		}
 		// Class strings chosen in PHP and echoed into a badge.
 		for (const m of src.matchAll(/'((?:text-bg|bg)-[a-z-]+(?: [a-z-]+)*)'/g)) {
-			found.set(`badge ${m[1]}`, dir);
+			found.set(`${dir}|badge ${m[1]}`, { cls: `badge ${m[1]}`, screen: dir });
+		}
+		// Status text colours chosen in PHP, such as the Logs cards' counts.
+		// Checked at the size they're shown (h3): large text needs 3:1.
+		for (const m of src.matchAll(/'(text-(?:success|info|warning|danger)(?:-emphasis)?)'/g)) {
+			found.set(`${dir}|h3 ${m[1]}`, { cls: `h3 ${m[1]}`, screen: dir });
 		}
 	}
-	return [...found].map(([cls, screen]) => ({ cls, screen }));
+	// Keyed by screen and classes: the same classes on two screens are two
+	// entries, so one screen's known problem can't hide another's.
+	return [...found.values()];
 }
 
 const STYLES = badgeStyles();
 // Known failures, by screen, until their issue is fixed (see known-violations.mjs).
-const KNOWN_BADGE_SCREENS = { logs: 'https://github.com/cybersalt/cs-mcp-for-j/issues/88' };
+const KNOWN_BADGE_SCREENS = {
+	dashboard: 'https://github.com/cybersalt/cs-mcp-for-j/issues/87',
+	diagnostics: 'https://github.com/cybersalt/cs-mcp-for-j/issues/90',
+};
 
 test.describe.configure({ mode: 'serial' });
 
@@ -78,5 +89,7 @@ for (const colorScheme of ['light', 'dark']) {
 		const unexpected = failing.filter((f) => !(f.screen in KNOWN_BADGE_SCREENS));
 		if (failing.length) console.log(`badges (${colorScheme}):\n${formatViolations(results.violations)}`);
 		expect(unexpected.map((f) => `${f.screen}: "${f.cls}" — ${f.why}`), 'badge styles failing WCAG AA').toEqual([]);
+		const fixed = Object.keys(KNOWN_BADGE_SCREENS).filter((screen) => !failing.some((f) => f.screen === screen));
+		expect(fixed, 'fixed: remove these from KNOWN_BADGE_SCREENS').toEqual([]);
 	});
 }

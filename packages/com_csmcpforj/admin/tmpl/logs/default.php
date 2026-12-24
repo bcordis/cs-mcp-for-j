@@ -33,11 +33,13 @@ $unclaimedIds = array_map(static fn (object $row): int => (int) $row->id, $this-
 
 $badge = static function (string $status): string {
 	$class = match ($status) {
-		'success' => 'bg-success',
-		'info'    => 'bg-info text-dark',
-		'warning' => 'bg-warning text-dark',
-		'error'   => 'bg-danger',
-		default   => 'bg-secondary',
+		// text-bg-* picks a readable text colour for each background, in
+		// light and dark mode (WCAG 1.4.3; #88).
+		'success' => 'text-bg-success',
+		'info'    => 'text-bg-info',
+		'warning' => 'text-bg-warning',
+		'error'   => 'text-bg-danger',
+		default   => 'text-bg-secondary',
 	};
 
 	return '<span class="badge ' . $class . '">' . htmlspecialchars(Text::_('COM_CSMCPFORJ_LOGS_STATUS_' . strtoupper($status)), ENT_QUOTES, 'UTF-8') . '</span>';
@@ -46,10 +48,10 @@ $badge = static function (string $status): string {
 $cards = [
 	['total', 'COM_CSMCPFORJ_LOGS_STAT_TOTAL', $filterUrl([]), ''],
 	['last24h', 'COM_CSMCPFORJ_LOGS_STAT_LAST24H', $filterUrl(['since' => '24h']), ''],
-	['success', 'COM_CSMCPFORJ_LOGS_STATUS_SUCCESS', $filterUrl(['status' => 'success']), 'text-success'],
-	['info', 'COM_CSMCPFORJ_LOGS_STATUS_INFO', $filterUrl(['status' => 'info']), 'text-info'],
-	['warning', 'COM_CSMCPFORJ_LOGS_STATUS_WARNING', $filterUrl(['status' => 'warning']), 'text-warning'],
-	['error', 'COM_CSMCPFORJ_LOGS_STATUS_ERROR', $filterUrl(['status' => 'error']), 'text-danger'],
+	['success', 'COM_CSMCPFORJ_LOGS_STATUS_SUCCESS', $filterUrl(['status' => 'success']), 'text-success-emphasis'],
+	['info', 'COM_CSMCPFORJ_LOGS_STATUS_INFO', $filterUrl(['status' => 'info']), 'text-info-emphasis'],
+	['warning', 'COM_CSMCPFORJ_LOGS_STATUS_WARNING', $filterUrl(['status' => 'warning']), 'text-warning-emphasis'],
+	['error', 'COM_CSMCPFORJ_LOGS_STATUS_ERROR', $filterUrl(['status' => 'error']), 'text-danger-emphasis'],
 	['oauth', 'COM_CSMCPFORJ_LOGS_STAT_OAUTH', $filterUrl(['source' => 'oauth']), ''],
 	['toolcalls', 'COM_CSMCPFORJ_LOGS_STAT_TOOLCALLS', $filterUrl(['event' => 'tools/call']), ''],
 ];
