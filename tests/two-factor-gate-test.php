@@ -73,7 +73,11 @@ $token = (string) file_get_contents($plugin . '/Helper/TokenOnPasswordChange.php
 $check('token link: refused while two-factor is pending', strpos($token, 'TwoFactorGate::isPending(') !== false
 	&& strpos($token, 'TwoFactorGate::isPending(') < strrpos($token, '->reset($userId)'));
 
+$check('stale "must set up" flag is cleared only after Joomla let the account through', strpos($gate, 'isHandlingMultiFactorAuthentication();') < strpos($gate, "set('com_users.mandatory_mfa_setup', 0)")
+	&& strpos($gate, "get('com_users.mfa_checked', 0) !== 0) {") < strpos($gate, "set('com_users.mandatory_mfa_setup', 0)"));
+
 // Requests kept in the session (#82).
+$check('authorize: size limit before anything is kept', $at('self::MAX_REQUEST_BYTES') < $at('self::keepRequest('));
 $now  = 1800000000;
 $good = ['t' => $now - 60, 'req' => ['client_id' => 'x']];
 $live = OAuthServer::liveRequests([
@@ -97,6 +101,8 @@ $check('login address never carries the whole request (#82)', !str_contains($fn,
 $system = (string) file_get_contents($plugin . '/Extension/Csmcpforj.php');
 $route  = substr($system, (int) strpos($system, 'public function onAfterRoute('), 2500);
 $check('plain login page is set after routing, on the site only', (bool) preg_match("/isClient\('site'\)\) \{\s*try \{\s*OAuthServer::plainSignInPage/", $route));
+
+$check('plain login page stays out of the page cache', str_contains($system, "'onPageCacheIsExcluded'            => 'onPageCacheIsExcluded'") && OAuthServer::isPlainSignInPage() === false);
 
 // Admin Tools (#83).
 foreach (['{"nofesalogin":1}' => true, '{"nofesalogin":"1"}' => true, '{"nofesalogin":0}' => false, '{"nofesalogin":"0"}' => false, '{}' => false, '' => false, 'x' => false, '1' => false] as $json => $want) {

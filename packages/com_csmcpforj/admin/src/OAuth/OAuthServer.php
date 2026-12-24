@@ -81,6 +81,10 @@ final class OAuthServer
 	private const SESSION_REQUESTS    = 'csmcpforj.oauth_requests';
 	private const REQUEST_TTL_SECONDS = 1800;
 	private const MAX_KEPT_REQUESTS   = 5;
+	private const MAX_REQUEST_BYTES   = 8192;
+
+	/** This response is a login page without the template (plainSignInPage). */
+	private static bool $plainPage = false;
 
 	private const CODE_TTL_SECONDS       = 600;
 	private const REGISTRATIONS_PER_HOUR = 20;
@@ -955,7 +959,8 @@ final class OAuthServer
 
 		// Back from the login page or the two-factor step: the request itself
 		// waited in this visitor's session. Everything below checks it again.
-		$requestId = (string) $in->getCmd(self::REQUEST_KEY, '');
+		$requestId = $in->get(self::REQUEST_KEY, '', 'raw');
+		$requestId = is_string($requestId) ? (string) preg_replace('/[^0-9a-f]/', '-', $requestId) : '-';
 
 		if (!$isPost && $requestId !== '') {
 			$kept = self::keptRequests($app)[$requestId]['req'] ?? null;
@@ -1063,6 +1068,15 @@ final class OAuthServer
 
 		if (!preg_match('/^[A-Za-z0-9\-._~]{43,128}$/', $req['code_challenge'])) {
 			self::redirectWithError($req, 'invalid_request', 'Malformed code_challenge.');
+
+			return;
+		}
+
+		// The request is about to wait in the session: anyone can send one, so
+		// not one of any size. Real ones are a few hundred bytes.
+		if (strlen(implode('', $req)) > self::MAX_REQUEST_BYTES) {
+			$req['state'] = '';
+			self::redirectWithError($req, 'invalid_request', 'The request is too large.');
 
 			return;
 		}
@@ -1280,7 +1294,14 @@ final class OAuthServer
 
 		if ($active === null || $active->component !== 'com_users') {
 			$input->set('tmpl', 'component');
+			self::$plainPage = true;
 		}
+	}
+
+	/** Must not end up in the page cache: every visitor would get it at the login page's address. */
+	public static function isPlainSignInPage(): bool
+	{
+		return self::$plainPage;
 	}
 
 	private static function userMayUseMcp(User $user): bool

@@ -365,6 +365,7 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			'onAfterInitialiseDocument'        => 'onAfterInitialiseDocument',
 			'onAfterRoute'                     => 'onAfterRoute',
 			'onAfterApiRoute'                  => 'onAfterApiRoute',
+			'onPageCacheIsExcluded'            => 'onPageCacheIsExcluded',
 			'onContentBeforeValidateData'      => 'onContentBeforeValidateData',
 			'onUserBeforeSave'                 => 'onUserBeforeSave',
 			'onUserAfterSave'                  => 'onUserAfterSave',
@@ -381,6 +382,24 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			'onExtensionAfterInstall'          => ['onExtensionAfterInstallOrUpdate', Priority::MIN],
 			'onExtensionAfterUpdate'           => ['onExtensionAfterInstallOrUpdate', Priority::MIN],
 		];
+	}
+
+	/** Keep the login page without its template (#81) out of Joomla's page cache. */
+	public function onPageCacheIsExcluded(\Joomla\Event\Event $event): void
+	{
+		if (!method_exists(OAuthServer::class, 'isPlainSignInPage') || !OAuthServer::isPlainSignInPage()) {
+			return;
+		}
+
+		if (method_exists($event, 'addResult')) {
+			$event->addResult(true);
+
+			return;
+		}
+
+		$result   = (array) $event->getArgument('result', []);
+		$result[] = true;
+		$event->setArgument('result', $result);
 	}
 
 	/**

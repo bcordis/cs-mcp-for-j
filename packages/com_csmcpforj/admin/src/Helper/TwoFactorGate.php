@@ -109,7 +109,8 @@ final class TwoFactorGate
 	 */
 	public static function run(CMSApplication $app, User $user, string $returnUrl): bool
 	{
-		$app->getSession()->set('com_users.return_url', $returnUrl);
+		$session = $app->getSession();
+		$session->set('com_users.return_url', $returnUrl);
 
 		// Joomla lets its own two-factor pages through by option, task and
 		// view. This page isn't one of them, whatever its address says.
@@ -129,6 +130,12 @@ final class TwoFactorGate
 			$app,
 			$app::class
 		)();
+
+		// Joomla never takes "must set up" back when the site stops demanding
+		// it. Still demanded, it has just reset "checked" to 0 and redirected.
+		if ((int) $session->get('com_users.mfa_checked', 0) !== 0) {
+			$session->set('com_users.mandatory_mfa_setup', 0);
+		}
 
 		return !self::isPending($app, $user);
 	}
