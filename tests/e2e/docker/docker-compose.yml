@@ -1,0 +1,53 @@
+# Disposable stack for the end-to-end tests. Started and removed by run.sh;
+# not meant to be run by hand. Only the web server is published, on
+# 127.0.0.1, and nothing here keeps data after a run.
+
+name: mcpforj-e2e
+
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: e2e-root
+      MYSQL_DATABASE: joomla
+      MYSQL_USER: joomla
+      MYSQL_PASSWORD: joomla
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pe2e-root"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  php:
+    build:
+      context: .
+      dockerfile: Dockerfile.php
+      args:
+        PHP_VERSION: ${E2E_PHP:-8.5}
+    image: mcpforj-e2e-php:${E2E_PHP:-8.5}
+    # No bind mounts: run.sh copies the package, Joomla and the fixtures in,
+    # so the checkout can live anywhere (Docker Desktop shares only some
+    # folders) and CI needs nothing special.
+    volumes:
+      - site:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    image: mcpforj-e2e-web
+    command: ["httpd-foreground", "${E2E_HTTPD_DEFINE:--DE2E_DEFAULT}"]
+    ports:
+      - "127.0.0.1:${E2E_PORT:-8089}:80"
+    volumes:
+      - site:/var/www/html
+    depends_on:
+      - php
+
+volumes:
+  site:

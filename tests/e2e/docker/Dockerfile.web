@@ -1,0 +1,14 @@
+# Apache 2.4 handing PHP to the php container over FastCGI, the way DreamHost
+# and many shared hosts run Joomla. This is what makes Apache keep its own
+# 403 when Joomla answers as the error page (#80); mod_php does not.
+FROM httpd:2.4
+
+RUN sed -i \
+	-e 's/^#\(LoadModule proxy_module\)/\1/' \
+	-e 's/^#\(LoadModule proxy_fcgi_module\)/\1/' \
+	-e 's/^#\(LoadModule rewrite_module\)/\1/' \
+	-e 's/^#\(LoadModule headers_module\)/\1/' \
+	/usr/local/apache2/conf/httpd.conf \
+	&& echo 'Include conf/extra/joomla.conf' >> /usr/local/apache2/conf/httpd.conf
+
+COPY joomla.conf /usr/local/apache2/conf/extra/joomla.conf

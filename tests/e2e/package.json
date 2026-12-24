@@ -1,0 +1,13 @@
+{
+  "name": "csmcpforj-e2e",
+  "private": true,
+  "description": "End-to-end tests for MCP for J. Run them with tests/e2e/run.sh, which starts the Docker stack first.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.0"
+  }
+}

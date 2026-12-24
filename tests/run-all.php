@@ -9,42 +9,18 @@
 
 declare(strict_types=1);
 
-$tests = [
-	'pro-params-guard-test.php',
-	'partial-save-guard.php',
-	'enum-guard.php',
-	'installer-guard.php',
-	'tool-arguments-test.php',
-	'tool-list-mode-test.php',
-	'schemaorg-guard.php',
-	'own-options-test.php',
-	'fetch-guard.php',
-	'restricted-timer-test.php',
-	'api-save-guard-test.php',
-	'oauth-diagnostics-test.php',
-	'two-factor-gate-test.php',
-	'mcp-endpoint-path-test.php',
-	'form-filter-test.php',
-	'core-acl-test.php',
-	'install-privilege-guard.php',
-	'api-token-visibility-test.php',
-	'catalog-trust-test.php',
-	'protected-options-test.php',
-	'permissions-guard-test.php',
-	'connection-check-test.php',
-	'logs-own-rows-test.php',
-	'activity-log-flood-test.php',
-	'call-privacy-test.php',
-	'fetch-proof-test.php',
-	'api-auth-route-test.php',
-	'fetch-live-test.php',
-	'field-value-safety-test.php',
-	'schema-acl-test.php',
-	'read-access-test.php',
-	'privilege-guard-test.php',
-	'low-hardening-test.php',
-	'permission-gate-test.php',
-];
+// Every *-test.php and *-guard.php here, so a new test can't be left out by
+// forgetting to list it. check.php has its own CI step.
+$tests = array_map('basename', array_merge(
+	glob(__DIR__ . '/*-test.php') ?: [],
+	glob(__DIR__ . '/*-guard.php') ?: []
+));
+sort($tests);
+
+if (count($tests) < 30) {
+	fwrite(STDERR, 'Found only ' . count($tests) . " test scripts; is this the tests folder?\n");
+	exit(1);
+}
 
 $php    = escapeshellarg(PHP_BINARY);
 $failed = [];

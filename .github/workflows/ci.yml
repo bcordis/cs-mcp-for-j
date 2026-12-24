@@ -36,7 +36,7 @@ jobs:
       matrix:
         # Joomla 5 needs PHP 8.1+, Joomla 6 needs 8.3+. Add '7.4' for an
         # extension that still installs on Joomla 3.
-        php: ['8.2', '8.3', '8.4']  # MCP for J needs PHP 8.2+ (script.php preflight)
+        php: ['8.2', '8.3', '8.4', '8.5']  # MCP for J needs PHP 8.2+ (script.php preflight); Joomla 6 runs on 8.5
     steps:
       - uses: actions/checkout@v4
 

@@ -1,0 +1,77 @@
+# End-to-end tests: a disposable Joomla behind Apache + PHP-FPM in Docker,
+# driven by Playwright (tests/e2e/README.md).
+#
+# Lessons from Proclaim's e2e.yml, built in:
+#   - no "paths:" filter. A skipped check looks the same as a passing one,
+#     and an allow-list that missed a folder skipped this job silently.
+#   - the Playwright report and test-results are uploaded with if: always(),
+#     because a test that only passes on retry leaves the job green, and a
+#     failure-only upload would keep nothing.
+#   - only MCP for J's own logs are uploaded: artifacts of a public
+#     repository can be downloaded by anyone.
+
+name: E2E
+
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Joomla ${{ matrix.joomla }} / PHP ${{ matrix.php }}${{ matrix.firewall && ' / firewall' || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The newest Joomla on the newest PHP it supports: what sites run.
+          - { joomla: '6.2.2', php: '8.5', firewall: false }
+          # The floors in script.php (PHP 8.2, Joomla 5) on the newest Joomla 5.
+          - { joomla: '5.4.12', php: '8.2', firewall: false }
+          # Admin Tools' file-injection rule stand-in (#82).
+          - { joomla: '6.2.2', php: '8.5', firewall: true }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true   # .joomla-brain: the integrity list writer
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+
+      - name: Playwright and Chromium
+        working-directory: tests/e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run
+        env:
+          CI: '1'
+        run: >
+          tests/e2e/run.sh --joomla ${{ matrix.joomla }} --php ${{ matrix.php }}
+          ${{ matrix.firewall && '--firewall' || '' }}
+
+      - name: Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-${{ matrix.joomla }}-${{ matrix.php }}${{ matrix.firewall && '-firewall' || '' }}
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+            tests/e2e/a11y-report
+          retention-days: 14
+          if-no-files-found: ignore

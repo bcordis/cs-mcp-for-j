@@ -1,0 +1,14 @@
+# The .well-known/.htaccess DreamHost's Let's Encrypt set-up left on sites
+# from 2017 on: everything but acme-challenge is refused, so Apache answers
+# 403 and hands the request to Joomla as its error page (#80). Copied into
+# the site by run.sh.
+
+# Permit access to the challenge files but nothing else
+Order allow,deny
+Allow from all
+
+RewriteEngine On
+RewriteCond %{REQUEST_URI} ^/[.]well-known/acme-challenge/[a-zA-Z0-9_-]+$
+RewriteRule .* - [L]
+
+RewriteRule .* - [F]
