@@ -369,7 +369,7 @@ if ($this->fetchedAt) {
 										?>
 										<span class="badge <?php echo $tierClass; ?> ms-2 flex-shrink-0"><?php echo htmlspecialchars($tierLabel, ENT_QUOTES, 'UTF-8'); ?></span>
 										<?php if (!empty($addon['is_new'])) : ?>
-											<span class="badge bg-success-subtle text-success border border-success flex-shrink-0" title="<?php echo Text::_('COM_CSMCPFORJ_CATALOG_BADGE_NEW_HINT'); ?>">
+											<span class="badge bg-success-subtle text-success-emphasis border border-success flex-shrink-0" title="<?php echo Text::_('COM_CSMCPFORJ_CATALOG_BADGE_NEW_HINT'); ?>">
 												<?php echo Text::_('COM_CSMCPFORJ_CATALOG_BADGE_NEW'); ?>
 											</span>
 										<?php endif; ?>
@@ -404,7 +404,7 @@ if ($this->fetchedAt) {
 												<?php echo Text::_('COM_CSMCPFORJ_CATALOG_STATE_INSTALLED_DISABLED'); ?>
 											</span>
 										<?php elseif ($isSuperseded) : ?>
-											<span class="badge bg-info text-dark flex-shrink-0" title="<?php echo Text::sprintf('COM_CSMCPFORJ_CATALOG_SUPERSEDED_HINT', $supersededByName); ?>">
+											<span class="badge text-bg-info flex-shrink-0" title="<?php echo Text::sprintf('COM_CSMCPFORJ_CATALOG_SUPERSEDED_HINT', $supersededByName); ?>">
 												<?php echo Text::sprintf('COM_CSMCPFORJ_CATALOG_SUPERSEDED_BY', $supersededByName); ?>
 											</span>
 										<?php else : ?>

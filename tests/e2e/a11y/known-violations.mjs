@@ -9,9 +9,6 @@
 // in light and dark mode and at 320 px. The value is the issue that tracks
 // it. Overview: https://github.com/cybersalt/cs-mcp-for-j/issues/85
 export const KNOWN = {
-	catalog: {
-		'color-contrast': 'https://github.com/cybersalt/cs-mcp-for-j/issues/86',
-	},
 	// Also seen once on a site after many sign-ins, not on a fresh run:
 	// link-in-text-block (a link told apart from its text by colour only)
 	// in a Dashboard notice. It goes in the Dashboard issue.
