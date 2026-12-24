@@ -617,6 +617,11 @@ details.csmcpforj-setup-advanced[open] summary::before {
 					</details>
 
 					<details class="csmcpforj-setup-troubleshoot">
+						<summary><?php echo Text::_('COM_CSMCPFORJ_SETUPGUIDE_TROUBLE_SUPERLOGIN_SUMMARY'); ?></summary>
+						<div class="mt-2"><?php echo Text::_('COM_CSMCPFORJ_SUPERLOGIN_BODY'); ?></div>
+					</details>
+
+					<details class="csmcpforj-setup-troubleshoot">
 						<summary><?php echo Text::_('COM_CSMCPFORJ_SETUPGUIDE_TROUBLE_OAUTH_WELLKNOWN_SUMMARY'); ?></summary>
 						<div class="mt-2"><?php echo Text::_('COM_CSMCPFORJ_SETUPGUIDE_TROUBLE_OAUTH_WELLKNOWN_BODY'); ?></div>
 					</details>

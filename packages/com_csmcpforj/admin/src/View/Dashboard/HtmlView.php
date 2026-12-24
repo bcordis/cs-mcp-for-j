@@ -95,6 +95,9 @@ final class HtmlView extends BaseHtmlView
 
 	/** Joomla firewalls switched on (#2), e.g. ['rsfirewall'], and the "Check connection" task. */
 	public array $firewalls = [];
+
+	/** OAuth is on and Admin Tools logs Super Users out on the site's login page (#83). */
+	public bool $superLoginBlocked = false;
 	public string $connectionCheckUrl = '';
 	public string $claudeChecklistUrl = '';
 
@@ -280,6 +283,7 @@ final class HtmlView extends BaseHtmlView
 		$this->permissionsUrl   = OptionsLink::url('permissions');
 		$this->apiAccessChecked = \Cybersalt\Component\Csmcpforj\Administrator\Helper\PermissionHelper::joomlaChecksApiAccess();
 		$this->firewalls        = FirewallHelper::detect();
+		$this->superLoginBlocked = $this->oauthEnabled && FirewallHelper::superUserLoginForbidden();
 		$this->connectionCheckUrl = Route::_('index.php?option=com_csmcpforj&task=dashboard.connectionCheck', false);
 		$this->claudeChecklistUrl = Route::_('index.php?option=com_csmcpforj&view=setupguide', false) . '#trouble-claudeai';
 		// ?selftest=1 keeps the Dashboard's own check out of the activity log.

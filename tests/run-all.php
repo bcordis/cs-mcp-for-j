@@ -22,6 +22,7 @@ $tests = [
 	'restricted-timer-test.php',
 	'api-save-guard-test.php',
 	'oauth-diagnostics-test.php',
+	'two-factor-gate-test.php',
 	'mcp-endpoint-path-test.php',
 	'form-filter-test.php',
 	'core-acl-test.php',

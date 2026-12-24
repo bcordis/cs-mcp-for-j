@@ -608,6 +608,12 @@ HTMLHelper::_('bootstrap.modal');
 				<div class="card mb-3">
 					<div class="card-body">
 						<h4 class="card-title"><?php echo Text::_('COM_CSMCPFORJ_FIREWALL_HEADING'); ?></h4>
+						<?php if ($this->superLoginBlocked) : ?>
+							<div class="csmcpforj-notice mb-2 small">
+								<strong><?php echo Text::_('COM_CSMCPFORJ_SUPERLOGIN_TITLE'); ?></strong>
+								<?php echo Text::_('COM_CSMCPFORJ_SUPERLOGIN_BODY'); ?>
+							</div>
+						<?php endif; ?>
 						<?php foreach ($this->firewalls as $firewall) : ?>
 							<div class="csmcpforj-notice mb-2 small">
 								<strong><?php echo Text::_('COM_CSMCPFORJ_FIREWALL_' . strtoupper($firewall) . '_TITLE'); ?></strong>

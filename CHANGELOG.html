@@ -1,14 +1,33 @@
 <div class="changelog-container">
 <h1>📋 MCP for J — Changelog</h1>
-<h2>🐛 Version 2.19.3 (December 23, 2026)</h2>
-<p><strong>OAuth sign-in on hosts that refuse <code>/.well-known/</code> addresses, such as some DreamHost sites.</strong></p>
+<h2>🔒 Version 2.19.3 (December 23, 2026)</h2>
+<p><strong>If you use OAuth sign-in, update now: signing in to connect an AI app skipped Joomla's two-factor step.</strong></p>
+<h3>🔒 Security</h3>
+<ul>
+<li><strong>Connecting an AI app by signing in now asks for the two-factor code.</strong> Before, the site's login page asked for the username and password only, and the Allow / Deny page came up straight after, also for an account with two-factor authentication. So someone who had such an account's password could connect an app to it without the code. A two-factor set-up that a site demands of a user group was skipped in the same way. This concerns every version since 2.9.0 on sites with <strong>OAuth sign-in</strong> switched on (it is off by default) and accounts that may use MCP for J. Connecting with an API key is not affected.
+<ul>
+<li>⚠️ <strong>After the update:</strong> look at the connected apps on the Dashboard (Components → MCP for J) and disconnect any you don't recognise. The update leaves existing connections alone.</li>
+<li>The <strong>Reset token now</strong> and <strong>Keep it</strong> buttons shown after a password change also wait for the code now.</li>
+</ul>
+</li>
+</ul>
 <h3>🐛 Fixed</h3>
 <ul>
-<li><strong>AI apps could not find this site's OAuth sign-in on some hosts.</strong> Where the web server refuses an address under <code>/.well-known/</code> (DreamHost added a <code>.well-known/.htaccess</code> that does this to some sites when it set up free certificates) and runs Joomla as its error page, MCP for J still sent the sign-in details, but the server kept its own 403 Forbidden status, so apps such as claude.ai threw them away and said the server has no sign-in. On DreamHost every site also refused one of the addresses apps try (<code>/.well-known/oauth-protected-resource/api/index.php/v1/mcp</code>). These answers now go out as 200 OK.
+<li><strong>AI apps could not find this site's OAuth sign-in on some hosts.</strong> Where the web server refuses an address under <code>/.well-known/</code> (DreamHost added a <code>.well-known/.htaccess</code> that does this to some sites when it set up free certificates) and runs Joomla as its error page, MCP for J still sent the sign-in details, but the server kept its own 403 Forbidden status, so apps such as claude.ai threw them away and said the server has no sign-in. On DreamHost every site also refused one of the addresses apps try (<code>/.well-known/oauth-protected-resource/api/index.php/v1/mcp</code>). These answers now go out as 200 OK. Found and fixed by Brent Cordis (<a href="https://github.com/cybersalt/cs-mcp-for-j/pull/80">#80</a>). Thank you, Brent.
 <ul>
 <li>Hosts that reach the site through a firewall that drops the app's connections are a separate matter: nothing reaches Joomla then, and the host has to allow the app's addresses.</li>
 </ul>
 </li>
+<li><strong>The login page an AI app sends you to could show no login form</strong> (<a href="https://github.com/cybersalt/cs-mcp-for-j/issues/81">#81</a>), on sites whose home page layout leaves out the page content. Now the sign-in goes through your Login menu item if there is one, and otherwise shows Joomla's login and two-factor pages without the site's layout around them. The login page also says which site you are logging in to, and why.</li>
+<li><strong>A firewall could refuse the page after the two-factor code</strong> (<a href="https://github.com/cybersalt/cs-mcp-for-j/issues/82">#82</a>), because the app's own address was readable in the return address. The sign-in request now waits in the visitor's session for up to 30 minutes, and the return address only names it.</li>
+</ul>
+<h3>🚀 Added</h3>
+<ul>
+<li><strong>A warning when Admin Tools forbids Super User login on the site</strong> (<a href="https://github.com/cybersalt/cs-mcp-for-j/issues/83">#83</a>). A Super User then gets a bare 403 right after the correct password while connecting an app. The Dashboard, <strong>Check connection</strong>, Diagnostics and the Setup Guide's Troubleshooting say so and what you can do.</li>
+</ul>
+<h3>🎨 Improved</h3>
+<ul>
+<li><strong>Clearer wording in the Setup Guide and Options</strong>, in all 17 languages: buttons and cards are called by the names on the screen, only one way to connect is called the easiest, and the guide no longer suggests pasting the setup prompt into claude.ai or ChatGPT in the browser. That way is for AI apps that can run commands.</li>
 </ul>
 <h2>🔒 Version 2.19.2 (December 22, 2026)</h2>
 <p><strong>The Logs no longer keep the text an AI app sends to a tool.</strong></p>

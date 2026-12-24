@@ -12,6 +12,7 @@ namespace Cybersalt\Component\Csmcpforj\Administrator\OAuth;
 \defined('_JEXEC') or die;
 
 use Cybersalt\Component\Csmcpforj\Administrator\Helper\PermissionHelper;
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\TwoFactorGate;
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Component\ComponentHelper;
@@ -45,8 +46,9 @@ use Joomla\Utilities\IpHelper;
  *     that is an https URL is fetched, checked and cached as a public client.
  *     This is claude.ai's "Use Claude's published identity" option.
  *   - Authorization code with PKCE, S256 only. The authorize step uses the
- *     site's own Joomla login (so its MFA applies) and then a consent screen
- *     naming the app and the Joomla user it will act as.
+ *     site's own Joomla login, then Joomla's own two-factor step
+ *     (TwoFactorGate: this endpoint answers before Joomla would ask), and
+ *     then a consent screen naming the app and the Joomla user it will act as.
  *   - Resource Indicators (RFC 8707): tokens are bound to this site's MCP
  *     endpoint and are only accepted there. A request naming another
  *     server's resource, or only scopes we don't issue, is refused at
@@ -72,6 +74,13 @@ final class OAuthServer
 
 	/** Standard sign-in scopes some apps add. Ignored, never refused (see foreignScopes). */
 	private const IGNORED_SCOPES = ['openid', 'profile', 'email', 'offline_access'];
+
+	/** Query key naming a sign-in request kept in the visitor's session (#82). */
+	public const REQUEST_KEY = 'csmcpforj_request';
+
+	private const SESSION_REQUESTS    = 'csmcpforj.oauth_requests';
+	private const REQUEST_TTL_SECONDS = 1800;
+	private const MAX_KEPT_REQUESTS   = 5;
 
 	private const CODE_TTL_SECONDS       = 600;
 	private const REGISTRATIONS_PER_HOUR = 20;
@@ -944,6 +953,24 @@ final class OAuthServer
 			'resource'              => (string) $in->getString('resource', ''),
 		];
 
+		// Back from the login page or the two-factor step: the request itself
+		// waited in this visitor's session. Everything below checks it again.
+		$requestId = (string) $in->getCmd(self::REQUEST_KEY, '');
+
+		if (!$isPost && $requestId !== '') {
+			$kept = self::keptRequests($app)[$requestId]['req'] ?? null;
+
+			if (!is_array($kept)) {
+				self::log('warning', 'oauth.authorize', 'Sign-in page refused: the sign-in it belongs to is no longer in this browser session (it waited more than '
+					. intdiv(self::REQUEST_TTL_SECONDS, 60) . ' minutes, was already answered, or cookies are blocked).');
+				self::renderPage(self::t('COM_CSMCPFORJ_OAUTH_PAGE_EXPIRED_TITLE'), self::t('COM_CSMCPFORJ_OAUTH_PAGE_EXPIRED_BODY'), 400);
+
+				return;
+			}
+
+			$req = array_merge($req, array_intersect_key($kept, $req));
+		}
+
 		// A request for another server's resource (RFC 8707), or with only
 		// scopes we don't issue, comes from an app that found our sign-in for
 		// another MCP server on this site (SP Page Builder 7, #65). Decided
@@ -1040,15 +1067,40 @@ final class OAuthServer
 			return;
 		}
 
-		// 3. Joomla login (the site's own login page, so its MFA applies).
+		// 3. Joomla login, on the site's own login page. The request waits in
+		//    the session and the return address only names it (#82): Joomla
+		//    URL-decodes that address after two-factor, and a firewall can
+		//    refuse the "=https://" that leaves in it.
 		$user = $app->getIdentity();
 
 		if ($user === null || $user->guest) {
 			self::log('info', 'oauth.authorize', 'Not signed in yet: sent the browser to this site\'s login page.');
-			$return = self::endpoint('authorize') . '&' . http_build_query(array_filter($req, static fn ($v) => $v !== ''));
-			$app->redirect(Uri::root() . 'index.php?option=com_users&view=login&return=' . base64_encode($return));
+			$app->enqueueMessage(self::t('COM_CSMCPFORJ_OAUTH_LOGIN_PROMPT', self::e((string) $app->get('sitename', 'Joomla'))), 'info');
+			$app->redirect(self::loginUrl($app, self::resumeUrl(self::keepRequest($app, $req, $requestId))));
 
 			return;
+		}
+
+		// The password alone is not enough: Joomla asks for the two-factor
+		// code after this endpoint has answered, so it has to happen here.
+		if (TwoFactorGate::isPending($app, $user)) {
+			$resume = self::resumeUrl(self::keepRequest($app, $req, $requestId));
+
+			if ($isPost) {
+				self::log('warning', 'oauth.authorize', 'Allow / Deny answer refused: ' . $user->username . ' has not finished two-factor authentication.');
+				$app->redirect($resume, 303);
+
+				return;
+			}
+
+			self::log('info', 'oauth.authorize', $user->username . ' signed in; sent the browser to Joomla\'s two-factor authentication first.');
+
+			if (!TwoFactorGate::run($app, $user, $resume)) {
+				self::log('warning', 'oauth.authorize', 'Allow / Deny page not shown: ' . $user->username . ' has not finished two-factor authentication.');
+				self::renderPage(self::t('COM_CSMCPFORJ_OAUTH_PAGE_EXPIRED_TITLE'), self::t('COM_CSMCPFORJ_OAUTH_PAGE_EXPIRED_BODY'), 403);
+
+				return;
+			}
 		}
 
 		self::$logCtx['user_id'] = (int) $user->id;
@@ -1090,7 +1142,7 @@ final class OAuthServer
 		// 4. Consent.
 		if (!$isPost) {
 			self::log('info', 'oauth.authorize', 'Showed the Allow / Deny page to ' . $user->username . '.');
-			self::renderConsent($req, $client, $user);
+			self::renderConsent($req, $client, $user, $requestId);
 
 			return;
 		}
@@ -1101,6 +1153,9 @@ final class OAuthServer
 
 			return;
 		}
+
+		// Answered: the address that led here must not bring the page back.
+		self::forgetRequest($app, $requestId);
 
 		if ($app->getInput()->post->getCmd('decision', '') !== 'allow') {
 			self::redirectWithError($req, 'access_denied', 'The user declined.');
@@ -1137,6 +1192,97 @@ final class OAuthServer
 		self::redirectTo($req['redirect_uri'], ['code' => $code, 'state' => $req['state'], 'iss' => self::issuer()]);
 	}
 
+	/** @return array<string, array{t: int, req: array<string, string>}> sign-ins waiting in this session, oldest first */
+	private static function keptRequests(CMSApplication $app): array
+	{
+		return self::liveRequests($app->getSession()->get(self::SESSION_REQUESTS, []), time());
+	}
+
+	/** Without the ones that waited too long, or aren't ours. */
+	public static function liveRequests(mixed $stored, int $now): array
+	{
+		return array_filter(
+			is_array($stored) ? $stored : [],
+			static fn ($r): bool => is_array($r) && is_array($r['req'] ?? null)
+				&& (int) ($r['t'] ?? 0) <= $now && (int) ($r['t'] ?? 0) > $now - self::REQUEST_TTL_SECONDS
+		);
+	}
+
+	/** Keep this request in the session (its time starts at the first step), and return its random id. */
+	private static function keepRequest(CMSApplication $app, array $req, string $id = ''): string
+	{
+		$kept = self::keptRequests($app);
+
+		if ($id === '' || !isset($kept[$id])) {
+			// The same request opened again keeps its id, and its time starts over.
+			$id = (string) (array_search($req, array_map(static fn (array $r): array => $r['req'], $kept), true) ?: bin2hex(random_bytes(16)));
+			unset($kept[$id]);
+			$kept = array_slice($kept, -(self::MAX_KEPT_REQUESTS - 1), null, true) + [$id => ['t' => time(), 'req' => $req]];
+			$app->getSession()->set(self::SESSION_REQUESTS, $kept);
+		}
+
+		return $id;
+	}
+
+	private static function forgetRequest(CMSApplication $app, string $id): void
+	{
+		$kept = self::keptRequests($app);
+
+		if ($id !== '' && isset($kept[$id])) {
+			unset($kept[$id]);
+			$app->getSession()->set(self::SESSION_REQUESTS, $kept);
+		}
+	}
+
+	/** Letters, digits and underscores only after the "=": decoding it changes nothing. */
+	private static function resumeUrl(string $id): string
+	{
+		return self::endpoint('authorize') . '&' . self::REQUEST_KEY . '=' . $id;
+	}
+
+	/**
+	 * The site's login page. Through its login menu item when there is one
+	 * (#81): without an Itemid Joomla uses the Home item's template style,
+	 * and a home page layout may not show the login form at all. Without a
+	 * login menu item, plainSignInPage() sees to it.
+	 */
+	private static function loginUrl(CMSApplication $app, string $return): string
+	{
+		$link = 'index.php?option=com_users&view=login';
+		$item = null;
+
+		try {
+			$item = $app->getMenu('site')?->getItems('link', $link, true);
+		} catch (\Throwable $e) {
+			// No menu: the plain page does it.
+		}
+
+		return Uri::root() . $link . (is_object($item) ? '&Itemid=' . (int) $item->id : '') . '&return=' . urlencode(base64_encode($return));
+	}
+
+	/**
+	 * While an app's sign-in is waiting, show Joomla's login and two-factor
+	 * pages without the template around them when they have no menu item of
+	 * their own (#81): they'd get the Home item's layout, which may leave out
+	 * the form. From the system plugin, after routing.
+	 */
+	public static function plainSignInPage(CMSApplication $app): void
+	{
+		$input = $app->getInput();
+
+		if ($input->getCmd('option') !== 'com_users' || $input->getCmd('tmpl', '') !== ''
+			|| !in_array($input->getCmd('view', ''), ['', 'login', 'captive', 'methods', 'method'], true)
+			|| !self::isEnabled() || self::keptRequests($app) === []) {
+			return;
+		}
+
+		$active = $app->getMenu()?->getActive();
+
+		if ($active === null || $active->component !== 'com_users') {
+			$input->set('tmpl', 'component');
+		}
+	}
+
 	private static function userMayUseMcp(User $user): bool
 	{
 		// Without Access Web Services the app would get a token and then a 403
@@ -1149,13 +1295,13 @@ final class OAuthServer
 		return PermissionHelper::mayUse($user);
 	}
 
-	private static function renderConsent(array $req, object $client, User $user): void
+	private static function renderConsent(array $req, object $client, User $user, string $requestId = ''): void
 	{
 		$host   = (string) (parse_url($req['redirect_uri'], PHP_URL_HOST) ?: parse_url($req['redirect_uri'], PHP_URL_SCHEME));
 		$site   = (string) Factory::getApplication()->get('sitename', 'this site');
 		$hidden = '';
 
-		foreach ($req as $k => $v) {
+		foreach ($req + ($requestId === '' ? [] : [self::REQUEST_KEY => $requestId]) as $k => $v) {
 			$hidden .= '<input type="hidden" name="' . self::e($k) . '" value="' . self::e($v) . '">';
 		}
 

@@ -984,6 +984,14 @@ final class Csmcpforj extends CMSPlugin implements SubscriberInterface
 			TokenOnPasswordChange::handle($app, $this->getDatabase());
 		}
 
+		if ($app !== null && $app->isClient('site')) {
+			try {
+				OAuthServer::plainSignInPage($app);
+			} catch (\Throwable $e) {
+				// Never break routing over this.
+			}
+		}
+
 		try {
 			$this->guardPermissionsPost();
 		} catch (\Throwable $e) {

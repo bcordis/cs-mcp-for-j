@@ -81,6 +81,39 @@ final class FirewallHelper
 	}
 
 	/**
+	 * Does Admin Tools log Super Users out right after a correct password on
+	 * the site's login page (#83, "Forbid frontend Super Administrator
+	 * login")? OAuth sign-in uses that page, so a Super User gets a bare 403
+	 * and MCP for J never sees the request. Its settings are one JSON row.
+	 */
+	public static function superUserLoginForbidden(): bool
+	{
+		if (!\in_array('admintools', self::detect(), true)) {
+			return false;
+		}
+
+		try {
+			$db = Factory::getContainer()->get(DatabaseInterface::class);
+
+			return self::forbidsSuperUserLogin((string) $db->setQuery(
+				$db->getQuery(true)
+					->select($db->quoteName('value'))
+					->from($db->quoteName('#__admintools_storage'))
+					->where($db->quoteName('key') . ' = ' . $db->quote('cparams'))
+			)->loadResult());
+		} catch (\Throwable $e) {
+			return false;
+		}
+	}
+
+	public static function forbidsSuperUserLogin(string $settings): bool
+	{
+		$settings = json_decode($settings, true);
+
+		return is_array($settings) && (int) ($settings['nofesalogin'] ?? 0) === 1;
+	}
+
+	/**
 	 * May this user see everything a check gets back, and check any address
 	 * the request came in on? Without a Live Site URL that address is the
 	 * request's own Host header, which the sender chooses. Super Users: yes.
@@ -189,6 +222,15 @@ final class FirewallHelper
 		);
 
 		$checks[] = self::authHeaderProbe();
+
+		// Read from Admin Tools' settings, not asked: only a real sign-in shows it.
+		if ($oauthEnabled && self::superUserLoginForbidden()) {
+			$checks[] = [
+				'label'  => Text::_('COM_CSMCPFORJ_CHECK_SUPERLOGIN'),
+				'ok'     => false,
+				'detail' => Text::_('COM_CSMCPFORJ_CHECK_SUPERLOGIN_BLOCKED'),
+			];
+		}
 
 		return $checks;
 	}

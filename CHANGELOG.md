@@ -1,12 +1,25 @@
 # Changelog
 
-## 🐛 Version 2.19.3 (December 23, 2026)
+## 🔒 Version 2.19.3 (December 23, 2026)
 
-**OAuth sign-in on hosts that refuse `/.well-known/` addresses, such as some DreamHost sites.**
+**If you use OAuth sign-in, update now: signing in to connect an AI app skipped Joomla's two-factor step.**
+
+### 🔒 Security
+- **Connecting an AI app by signing in now asks for the two-factor code.** Before, the site's login page asked for the username and password only, and the Allow / Deny page came up straight after, also for an account with two-factor authentication. So someone who had such an account's password could connect an app to it without the code. A two-factor set-up that a site demands of a user group was skipped in the same way. This concerns every version since 2.9.0 on sites with **OAuth sign-in** switched on (it is off by default) and accounts that may use MCP for J. Connecting with an API key is not affected.
+  - ⚠️ **After the update:** look at the connected apps on the Dashboard (Components → MCP for J) and disconnect any you don't recognise. The update leaves existing connections alone.
+  - The **Reset token now** and **Keep it** buttons shown after a password change also wait for the code now.
 
 ### 🐛 Fixed
-- **AI apps could not find this site's OAuth sign-in on some hosts.** Where the web server refuses an address under `/.well-known/` (DreamHost added a `.well-known/.htaccess` that does this to some sites when it set up free certificates) and runs Joomla as its error page, MCP for J still sent the sign-in details, but the server kept its own 403 Forbidden status, so apps such as claude.ai threw them away and said the server has no sign-in. On DreamHost every site also refused one of the addresses apps try (`/.well-known/oauth-protected-resource/api/index.php/v1/mcp`). These answers now go out as 200 OK.
+- **AI apps could not find this site's OAuth sign-in on some hosts.** Where the web server refuses an address under `/.well-known/` (DreamHost added a `.well-known/.htaccess` that does this to some sites when it set up free certificates) and runs Joomla as its error page, MCP for J still sent the sign-in details, but the server kept its own 403 Forbidden status, so apps such as claude.ai threw them away and said the server has no sign-in. On DreamHost every site also refused one of the addresses apps try (`/.well-known/oauth-protected-resource/api/index.php/v1/mcp`). These answers now go out as 200 OK. Found and fixed by Brent Cordis ([#80](https://github.com/cybersalt/cs-mcp-for-j/pull/80)). Thank you, Brent.
   - Hosts that reach the site through a firewall that drops the app's connections are a separate matter: nothing reaches Joomla then, and the host has to allow the app's addresses.
+- **The login page an AI app sends you to could show no login form** ([#81](https://github.com/cybersalt/cs-mcp-for-j/issues/81)), on sites whose home page layout leaves out the page content. Now the sign-in goes through your Login menu item if there is one, and otherwise shows Joomla's login and two-factor pages without the site's layout around them. The login page also says which site you are logging in to, and why.
+- **A firewall could refuse the page after the two-factor code** ([#82](https://github.com/cybersalt/cs-mcp-for-j/issues/82)), because the app's own address was readable in the return address. The sign-in request now waits in the visitor's session for up to 30 minutes, and the return address only names it.
+
+### 🚀 Added
+- **A warning when Admin Tools forbids Super User login on the site** ([#83](https://github.com/cybersalt/cs-mcp-for-j/issues/83)). A Super User then gets a bare 403 right after the correct password while connecting an app. The Dashboard, **Check connection**, Diagnostics and the Setup Guide's Troubleshooting say so and what you can do.
+
+### 🎨 Improved
+- **Clearer wording in the Setup Guide and Options**, in all 17 languages: buttons and cards are called by the names on the screen, only one way to connect is called the easiest, and the guide no longer suggests pasting the setup prompt into claude.ai or ChatGPT in the browser. That way is for AI apps that can run commands.
 
 ## 🔒 Version 2.19.2 (December 22, 2026)
 

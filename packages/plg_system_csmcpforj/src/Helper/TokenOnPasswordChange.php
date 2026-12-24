@@ -11,6 +11,7 @@ namespace Cybersalt\Plugin\System\Csmcpforj\Helper;
 
 \defined('_JEXEC') or die;
 
+use Cybersalt\Component\Csmcpforj\Administrator\Helper\TwoFactorGate;
 use Cybersalt\Component\Csmcpforj\Administrator\Log\ActivityLog;
 use Joomla\CMS\Application\CMSApplication;
 use Joomla\CMS\Component\ComponentHelper;
@@ -97,7 +98,7 @@ final class TokenOnPasswordChange
 
 		$app->getLanguage()->load('plg_system_csmcpforj', JPATH_ADMINISTRATOR);
 
-		if (!in_array($action, ['reset', 'keep'], true) || $actor === null || $actor->guest || !Session::checkToken('get')) {
+		if (!in_array($action, ['reset', 'keep'], true) || $actor === null || $actor->guest || TwoFactorGate::isPending($app, $actor) || !Session::checkToken('get')) {
 			$app->enqueueMessage(Text::_('JINVALID_TOKEN_NOTICE'), 'error');
 			$app->redirect(Uri::base());
 		}

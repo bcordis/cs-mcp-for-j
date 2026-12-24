@@ -109,6 +109,7 @@ final class ConnectionDiagnostics
 			'htaccess'      => self::htaccess(),
 			'clock_skew_s'  => self::clockSkew($db),
 			'firewalls'     => OAuthDiagnostics::firewallNames(),
+			'super_login_blocked' => FirewallHelper::superUserLoginForbidden(),
 			'unclaimed'     => count(OAuthDiagnostics::unclaimedAuthorizations(self::DAYS)),
 			'counts'        => [],
 			'connections'   => [],
@@ -460,6 +461,10 @@ final class ConnectionDiagnostics
 			$add('info', 'INVALID_CLIENT', [$n('invalid_client')], 0);
 		}
 
+		if (!empty($s['oauth_enabled']) && !empty($facts['super_login_blocked'])) {
+			$add('warning', 'SUPERLOGIN');
+		}
+
 		if ((string) ($facts['firewalls'] ?? '') !== '') {
 			$add('info', 'FIREWALLS', [(string) $facts['firewalls']]);
 		}
@@ -570,7 +575,8 @@ final class ConnectionDiagnostics
 			. ', Live Site set ' . $yn(!empty($s['live_site'])) . ', URL rewriting ' . $yn(!empty($s['sef_rewrite']));
 		$lines[] = '.htaccess: ' . (!empty($facts['htaccess']['exists']) ? 'present, passes Authorization ' . $yn(!empty($facts['htaccess']['auth_rule'])) : 'none');
 		$lines[] = 'Clock (PHP minus database): ' . (($facts['clock_skew_s'] ?? null) === null ? 'unknown' : $facts['clock_skew_s'] . ' s');
-		$lines[] = 'Firewall extensions: ' . (($facts['firewalls'] ?? '') !== '' ? $facts['firewalls'] : 'none found');
+		$lines[] = 'Firewall extensions: ' . (($facts['firewalls'] ?? '') !== '' ? $facts['firewalls'] : 'none found')
+			. (!empty($facts['super_login_blocked']) ? ' (Admin Tools forbids Super User login on the site)' : '');
 
 		$hc      = $facts['header_check'] ?? null;
 		$lines[] = 'Authorization header check: ' . ($hc === null ? 'not run' : ($hc['verdict'] ?? '?') . ' - ' . ($hc['detail'] ?? ''));
