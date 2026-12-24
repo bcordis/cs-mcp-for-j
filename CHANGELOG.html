@@ -1,6 +1,7 @@
 <div class="changelog-container">
 <h1>📋 MCP for J — Changelog</h1>
-<h2>Unreleased</h2>
+<h2>🔒 Version 2.19.4 (December 24, 2026)</h2>
+<p><strong>If you gave groups below Administrator permission to make changes through MCP for J, update now: the tools for menu items, modules, categories, tags and custom fields didn't check Joomla's own permissions.</strong></p>
 <h3>🔒 Security</h3>
 <ul>
 <li><strong>The tools that change menu items, modules, categories, tags and custom fields now follow Joomla's own permissions</strong> (<a href="https://github.com/cybersalt/cs-mcp-for-j/issues/45">#45</a>). Each one asks for what the matching Joomla admin screen asks for: the component's Access Administration Interface, then Create, Edit (or Edit Own), Edit State or Delete on the right item, menu or category. Before, MCP for J's own Write permission was enough. Reported again, with a clear test, by Ton van der Helm (MOL4media). Thank you, Ton.
