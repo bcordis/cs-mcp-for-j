@@ -15,10 +15,6 @@ export const KNOWN = {
 	dashboard: {
 		'color-contrast': 'https://github.com/cybersalt/cs-mcp-for-j/issues/87',
 	},
-	diagnostics: {
-		label: 'https://github.com/cybersalt/cs-mcp-for-j/issues/90',
-		'scrollable-region-focusable': 'https://github.com/cybersalt/cs-mcp-for-j/issues/90',
-	},
 	setupguide: {
 		'color-contrast': 'https://github.com/cybersalt/cs-mcp-for-j/issues/89',
 		'scrollable-region-focusable': 'https://github.com/cybersalt/cs-mcp-for-j/issues/89',

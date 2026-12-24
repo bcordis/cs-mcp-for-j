@@ -45,7 +45,6 @@ const STYLES = badgeStyles();
 // Known failures, by screen, until their issue is fixed (see known-violations.mjs).
 const KNOWN_BADGE_SCREENS = {
 	dashboard: 'https://github.com/cybersalt/cs-mcp-for-j/issues/87',
-	diagnostics: 'https://github.com/cybersalt/cs-mcp-for-j/issues/90',
 };
 
 test.describe.configure({ mode: 'serial' });

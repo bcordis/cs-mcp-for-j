@@ -28,11 +28,13 @@ $yesNo  = static fn ($b): string => Text::_($b ? 'JYES' : 'JNO');
 $date   = static fn (?string $utc): string => $utc ? HTMLHelper::_('date', $utc, Text::_('DATE_FORMAT_LC5')) : '–';
 $logs   = Route::_('index.php?option=com_csmcpforj&view=logs', false);
 $alerts = ['danger' => 'alert-danger', 'warning' => 'alert-warning', 'ok' => 'alert-success', 'info' => 'alert-info'];
+// text-bg-* picks a readable text colour for each background, in light and
+// dark mode (WCAG 1.4.3; bg-info text-dark was 2.79:1 on Atum's blue).
 $status = [
-	'active'       => 'bg-success',
-	'renewable'    => 'bg-info text-dark',
-	'ended'        => 'bg-secondary',
-	'disconnected' => 'bg-dark',
+	'active'       => 'text-bg-success',
+	'renewable'    => 'text-bg-info',
+	'ended'        => 'text-bg-secondary',
+	'disconnected' => 'text-bg-dark',
 ];
 ?>
 <div class="csmcpforj-diagnostics">
@@ -105,11 +107,12 @@ $status = [
 		</div>
 	</div>
 
-	<h2 class="h4 mt-3"><?php echo Text::_('COM_CSMCPFORJ_DIAG_CONNECTIONS'); ?></h2>
+	<h2 class="h4 mt-3" id="csmcpforj-diag-connections-title"><?php echo Text::_('COM_CSMCPFORJ_DIAG_CONNECTIONS'); ?></h2>
 	<?php if ($f['connections'] === []) : ?>
 		<p class="text-body-secondary"><?php echo Text::_('COM_CSMCPFORJ_DIAG_NO_CONNECTIONS'); ?></p>
 	<?php else : ?>
-		<div class="table-responsive">
+		<?php // Scrolls sideways on narrow screens: focusable so the keyboard can scroll it (WCAG 2.1.1). ?>
+		<div class="table-responsive" tabindex="0" role="region" aria-labelledby="csmcpforj-diag-connections-title">
 			<table class="table table-sm table-striped align-middle">
 				<thead>
 					<tr>
@@ -129,7 +132,7 @@ $status = [
 						<tr>
 							<td><?php echo $e($row['client_name'] !== '' ? $row['client_name'] : $row['client_id']); ?></td>
 							<td><?php echo $e($row['username'] ?? ('#' . (int) $row['user_id'])); ?></td>
-							<td><span class="badge <?php echo $status[$row['status']] ?? 'bg-secondary'; ?>"><?php echo Text::_('COM_CSMCPFORJ_DIAG_STATUS_' . strtoupper($row['status'])); ?></span></td>
+							<td><span class="badge <?php echo $status[$row['status']] ?? 'text-bg-secondary'; ?>"><?php echo Text::_('COM_CSMCPFORJ_DIAG_STATUS_' . strtoupper($row['status'])); ?></span></td>
 							<td><?php echo $date($row['first_seen']); ?></td>
 							<td><?php echo $date($row['last_issued']); ?></td>
 							<td><?php echo $date($row['last_used']); ?></td>
@@ -144,11 +147,11 @@ $status = [
 		<p class="small text-body-secondary"><?php echo Text::_('COM_CSMCPFORJ_DIAG_CONNECTIONS_HINT'); ?></p>
 	<?php endif; ?>
 
-	<h2 class="h4 mt-3"><?php echo Text::_('COM_CSMCPFORJ_DIAG_PROBLEMS'); ?></h2>
+	<h2 class="h4 mt-3" id="csmcpforj-diag-problems-title"><?php echo Text::_('COM_CSMCPFORJ_DIAG_PROBLEMS'); ?></h2>
 	<?php if ($f['problems'] === []) : ?>
 		<p class="text-body-secondary"><?php echo Text::_('COM_CSMCPFORJ_DIAG_NO_PROBLEMS'); ?></p>
 	<?php else : ?>
-		<div class="table-responsive">
+		<div class="table-responsive" tabindex="0" role="region" aria-labelledby="csmcpforj-diag-problems-title">
 			<table class="table table-sm align-middle">
 				<thead>
 					<tr>
@@ -162,7 +165,7 @@ $status = [
 						<tr>
 							<td class="text-nowrap"><?php echo $date($p['created']); ?></td>
 							<td class="text-nowrap">
-								<span class="badge <?php echo $p['status'] === 'error' ? 'bg-danger' : 'bg-warning text-dark'; ?>"><?php echo $e($p['event']); ?></span>
+								<span class="badge <?php echo $p['status'] === 'error' ? 'text-bg-danger' : 'text-bg-warning'; ?>"><?php echo $e($p['event']); ?></span>
 							</td>
 							<td>
 								<?php echo $e($p['summary']); ?>
@@ -177,14 +180,15 @@ $status = [
 		</div>
 	<?php endif; ?>
 
-	<h2 class="h4 mt-3"><?php echo Text::_('COM_CSMCPFORJ_DIAG_REPORT'); ?></h2>
-	<p class="small"><?php echo Text::_('COM_CSMCPFORJ_DIAG_REPORT_HINT'); ?></p>
-	<textarea id="csmcpforj-diag-report" class="form-control font-monospace small" rows="14" readonly><?php echo $e($this->report); ?></textarea>
+	<h2 class="h4 mt-3" id="csmcpforj-diag-report-title"><?php echo Text::_('COM_CSMCPFORJ_DIAG_REPORT'); ?></h2>
+	<p class="small" id="csmcpforj-diag-report-hint"><?php echo Text::_('COM_CSMCPFORJ_DIAG_REPORT_HINT'); ?></p>
+	<textarea id="csmcpforj-diag-report" class="form-control font-monospace small" rows="14" readonly aria-labelledby="csmcpforj-diag-report-title" aria-describedby="csmcpforj-diag-report-hint"><?php echo $e($this->report); ?></textarea>
 	<button type="button" class="btn btn-secondary mt-2" id="csmcpforj-diag-copy">
 		<span class="icon-copy" aria-hidden="true"></span>
 		<?php echo Text::_('COM_CSMCPFORJ_DIAG_COPY_BTN'); ?>
 	</button>
-	<span class="small text-success ms-2 d-none" id="csmcpforj-diag-copied" role="status"><?php echo Text::_('COM_CSMCPFORJ_DIAG_COPIED'); ?></span>
+	<?php // Empty until a copy: a live region that is hidden when its text arrives isn't announced (WCAG 4.1.3). ?>
+	<span class="small text-success-emphasis ms-2" id="csmcpforj-diag-copied" role="status" data-text="<?php echo $e(Text::_('COM_CSMCPFORJ_DIAG_COPIED')); ?>"></span>
 </div>
 
 <script>
@@ -195,7 +199,11 @@ document.addEventListener('DOMContentLoaded', function () {
 	if (!btn || !box) { return; }
 
 	btn.addEventListener('click', function () {
-		var done = function () { ok.classList.remove('d-none'); };
+		// Cleared first, so a second copy is announced again.
+		var done = function () {
+			ok.textContent = '';
+			window.setTimeout(function () { ok.textContent = ok.getAttribute('data-text'); }, 100);
+		};
 		if (navigator.clipboard && window.isSecureContext) {
 			navigator.clipboard.writeText(box.value).then(done, function () { box.select(); document.execCommand('copy'); done(); });
 		} else {
